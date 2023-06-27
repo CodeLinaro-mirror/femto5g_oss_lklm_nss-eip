@@ -21,7 +21,11 @@
 #include <linux/cache.h>
 #include <linux/debugfs.h>
 #include <linux/slab.h>
+#ifdef CONFIG_PREEMPT_RT
+#include <linux/spinlock_types.h>
+#else
 #include <linux/rwlock_types.h>
+#endif
 
 #include "eip_priv.h"
 
