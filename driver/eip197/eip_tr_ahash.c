@@ -29,10 +29,12 @@
 #include <crypto/aes.h>
 
 #include "eip_priv.h"
-
 /*
  * Function prototypes.
  */
+bool eip_ota_crypto_print;
+EXPORT_SYMBOL(eip_ota_crypto_print);
+
 bool eip_tr_ahash_init(struct eip_tr *tr, struct eip_tr_info *info, const struct eip_svc_entry *algo);
 
 /*
@@ -200,6 +202,36 @@ static const struct eip_svc_entry ahash_algo_list[] = {
 			EIP_HW_CTX_SIZE_32WORDS,
 		.ctrl_words_1 = 0x0,
 	},
+	{
+		.name = "eip-zuc-eia3",
+		.enc_tk_fill = NULL,
+		.dec_tk_fill = NULL,
+		.auth_tk_fill = &eip_tk_auth_ota,
+		.auth_block_len = 1,
+		.auth_state_len = 0,
+		.auth_digest_len = OTA_MAC_LENGTH,
+		.tr_init = &eip_tr_ahash_init,
+		.ctrl_words_0 = EIP_HW_CTX_ALGO_ZUC_EIA |
+			EIP_HW_CTRL_TOP_OUTBOUND_HASH |
+			EIP_HW_CTX_AUTH_MODE_OTA |
+			EIP_HW_CTX_SIZE_4WORDS,
+		.ctrl_words_1 = 0x0,
+	},
+	{
+		.name = "eip-snow3g-f9",
+		.enc_tk_fill = NULL,
+		.dec_tk_fill = NULL,
+		.auth_tk_fill = &eip_tk_auth_ota,
+		.auth_block_len = 1,
+		.auth_state_len = 0,
+		.auth_digest_len = OTA_MAC_LENGTH,
+		.tr_init = &eip_tr_ahash_init,
+		.ctrl_words_0 = EIP_HW_CTX_ALGO_SNOW3G_F9|
+			EIP_HW_CTRL_TOP_OUTBOUND_HASH |
+			EIP_HW_CTX_AUTH_MODE_OTA |
+			EIP_HW_CTX_SIZE_4WORDS,
+		.ctrl_words_1 = 0x0,
+	},
 
 };
 
@@ -266,16 +298,19 @@ bool eip_tr_ahash_init(struct eip_tr *tr, struct eip_tr_info *info, const struct
 	uint32_t *tr_words = tr->hw_words;
 	uint32_t size;
 
+
 	if (base->cipher.key_len) {
 		pr_err("%px: Cipher key length must be zero for ahash (%u)\n", tr, base->cipher.key_len);
 		return false;
 	}
+
 
 	/*
 	 * We use small record for aead.
 	 */
 	tr->tr_addr_type = EIP_HW_CTX_TYPE_SMALL;
 	tr->tr_addr_type |= virt_to_phys(tr->hw_words);
+	EIP_CRYPTO_DRV_LOG("hw_words and add_type %x\n",  tr->tr_addr_type);
 	tr->digest_len = algo->auth_digest_len;
 	tr->ctrl_words[0] = algo->ctrl_words_0;
 	tr->ctrl_words[1] = algo->ctrl_words_1;
@@ -300,7 +335,13 @@ bool eip_tr_ahash_init(struct eip_tr *tr, struct eip_tr_info *info, const struct
 	/*
 	 * Non-keyed algorithm.
 	 */
-	if (!base->auth.key_len) {
+
+	if (!base->auth.key_len ||
+		(strstr(base->alg_name, "eip-zuc-eia3") ||
+			strstr(base->alg_name, "eip-snow3g-f9"))) {
+		if (base->auth.key_len)
+			memcpy(tr_words, base->auth.key_data,
+					base->auth.key_len);
 		/*
 		 * Flush record memory.
 		 * Driver must not make any update in transform records words after this.
@@ -586,6 +627,9 @@ int eip_tr_ahash_auth(struct eip_tr *tr, struct ahash_request *req, struct scatt
 	sw->tk = tk;
 	sw->comp = &eip_tr_ahash_done;
 	sw->err_comp = &eip_tr_ahash_err;
+
+	EIP_CRYPTO_DRV_LOG("cmd_token_hdr %x\n", cmd_token_hdr);
+
 	sw->cmd_token_hdr = cmd_token_hdr;
 	sw->tk_addr = virt_to_phys(tk);
 	sw->tr_addr_type = tr->tr_addr_type;

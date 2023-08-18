@@ -23,21 +23,11 @@
 #include <crypto/internal/hash.h>
 
 #include "eip_crypto.h"
+#include "eip_ota.h"
 
 #define EIP_CRYPTO_AHASH_UPDATE_RES_BIT	(0)
 #define EIP_CRYPTO_AHASH_IN_PROG_BIT 	(1)
 
-/*
- * eip_crypto_ahash_req_ctx
- *	Private context per ahash request.
- */
-struct eip_crypto_ahash_req_ctx {
-	uint32_t buf_count;			/* Buffer input count to limit 1 update per req */
-	uint32_t diglen;			/* Digest length */
-	unsigned long flags;			/* Update the result in final completion function */
-	uint8_t digest[SHA512_DIGEST_SIZE];	/* Storage for resultant digest */
-	struct scatterlist res;			/* Resultant scatterlist */
-};
 
 /*
  * Global AHASH context.
@@ -50,12 +40,14 @@ static struct eip_crypto ahash = {0};
 int eip_crypto_ahash_cra_init(struct crypto_tfm *tfm);
 void eip_crypto_ahash_cra_exit(struct crypto_tfm *tfm);
 int eip_crypto_ahash_update(struct ahash_request *req);
+int eip_crypto_ahash_ota_update(struct ahash_request *req);
 int eip_crypto_ahash_final(struct ahash_request *req);
 int eip_crypto_ahash_digest(struct ahash_request *req);
 int eip_crypto_ahash_tfm_init(struct ahash_request *req);
 int eip_crypto_ahash_export(struct ahash_request *req, void *out);
 int eip_crypto_ahash_import(struct ahash_request *req, const void *in);
 int eip_crypto_ahash_setkey(struct crypto_ahash *ahash, const u8 *key, unsigned int keylen);
+
 
 /*
  * eip_crypto_ahash_algo.
@@ -381,6 +373,64 @@ static struct ahash_alg eip_crypto_ahash_algo[] = {
 			},
 		},
 	},
+	{
+		.init   = eip_crypto_ahash_tfm_init,
+		.update = eip_crypto_ahash_ota_update,
+		.final  = eip_crypto_ahash_final,
+		.export = eip_crypto_ahash_export,
+		.import = eip_crypto_ahash_import,
+		.digest = eip_crypto_ahash_digest,
+		.setkey = eip_crypto_ahash_setkey,
+		.halg   = {
+			.digestsize = OTA_MAC_LENGTH,
+			/* can not be 0. Use sizeof(struct sha1_state) */
+			.statesize  = sizeof(struct sha1_state),
+			.base       = {
+				.cra_name        = "zuc-eia3",
+				.cra_driver_name = "eip-zuc-eia3",
+				.cra_priority    = 1000,
+				.cra_flags       = CRYPTO_ALG_TYPE_AHASH |
+							CRYPTO_ALG_ASYNC,
+				.cra_blocksize   = 1,
+				.cra_ctxsize     =
+					sizeof(struct eip_crypto_tfm_ctx),
+				.cra_alignmask   = 0,
+				.cra_type        = &crypto_ahash_type,
+				.cra_module      = THIS_MODULE,
+				.cra_init        = eip_crypto_ahash_cra_init,
+				.cra_exit        = eip_crypto_ahash_cra_exit,
+			},
+		},
+	},
+	{
+		.init   = eip_crypto_ahash_tfm_init,
+		.update = eip_crypto_ahash_ota_update,
+		.final  = eip_crypto_ahash_final,
+		.export = eip_crypto_ahash_export,
+		.import = eip_crypto_ahash_import,
+		.digest = eip_crypto_ahash_digest,
+		.setkey = eip_crypto_ahash_setkey,
+		.halg   = {
+			.digestsize = OTA_MAC_LENGTH,
+			/* can not be 0. Use sizeof(struct sha1_state) */
+			.statesize  = sizeof(struct sha1_state),
+			.base       = {
+				.cra_name	= "snow3g-f9",
+				.cra_driver_name = "eip-snow3g-f9",
+				.cra_priority	= 1000,
+				.cra_flags	= CRYPTO_ALG_TYPE_AHASH |
+							CRYPTO_ALG_ASYNC,
+				.cra_blocksize	= 1,
+				.cra_ctxsize	=
+					sizeof(struct eip_crypto_tfm_ctx),
+				.cra_alignmask	= 0,
+				.cra_type	= &crypto_ahash_type,
+				.cra_module	= THIS_MODULE,
+				.cra_init	= eip_crypto_ahash_cra_init,
+				.cra_exit	= eip_crypto_ahash_cra_exit,
+			},
+		},
+	},
 };
 
 /*
@@ -573,9 +623,11 @@ static const struct file_operations file_ops = {
  * eip_crypto_ahash_done()
  *	Hash request completion callback function
  */
+
 void eip_crypto_ahash_done(void *app_data, eip_req_t eip_req)
 {
-	struct eip_crypto_tfm_ctx *tfm_ctx = (struct eip_crypto_tfm_ctx *)app_data;
+	struct eip_crypto_tfm_ctx *tfm_ctx =
+				(struct eip_crypto_tfm_ctx *)app_data;
 	struct eip_crypto_tfm_stats *tfm_stats = this_cpu_ptr(tfm_ctx->stats);
 	struct eip_crypto_tfm_stats *ahash_stats = this_cpu_ptr(ahash.stats);
 	struct ahash_request *req = eip_req2ahash_request(eip_req);
@@ -587,8 +639,12 @@ void eip_crypto_ahash_done(void *app_data, eip_req_t eip_req)
 	 * This completion callback may get called for an update or digest operation
 	 * We need to copy the result for digest operation only
 	 */
-	if (test_bit(EIP_CRYPTO_AHASH_UPDATE_RES_BIT, &rctx->flags)){
+	if (test_bit(EIP_CRYPTO_AHASH_UPDATE_RES_BIT, &rctx->flags)) {
+		EIP_CRYPTO_LOG("%s %p wireless %d\n",
+				__func__, rctx, rctx->wireless);
 		memcpy(req->result, rctx->digest, rctx->diglen);
+		EIP_CRYPTO_LOG("degest %x %x %x %x\n", req->result[0],
+				req->result[1], req->result[2], req->result[3]);
 	}
 
 	/*
@@ -624,15 +680,20 @@ void eip_crypto_ahash_done(void *app_data, eip_req_t eip_req)
  */
 void eip_crypto_ahash_err_done(void *app_data, eip_req_t eip_req, int err)
 {
-	struct eip_crypto_tfm_ctx *tfm_ctx = (struct eip_crypto_tfm_ctx *)app_data;
-	struct eip_crypto_tfm_stats *tfm_stats = this_cpu_ptr(tfm_ctx->stats);
+	struct eip_crypto_tfm_ctx *tfm_ctx =
+				(struct eip_crypto_tfm_ctx *)app_data;
+	struct eip_crypto_tfm_stats *tfm_stats =
+				this_cpu_ptr(tfm_ctx->stats);
 	struct eip_crypto_tfm_stats *ahash_stats = this_cpu_ptr(ahash.stats);
+	struct ahash_request *req = eip_req2ahash_request(eip_req);
+	struct eip_crypto_ahash_req_ctx *rctx = ahash_request_ctx(req);
 
 	BUG_ON(!tfm_ctx);
 
 	/*
 	 * Increment hardware stats.
 	 */
+	rctx->ahash_op_err = err;
 	if (err) {
 		tfm_stats->hw_err += !!err;
 		ahash_stats->hw_err += !!err;
@@ -645,17 +706,19 @@ void eip_crypto_ahash_err_done(void *app_data, eip_req_t eip_req, int err)
  * eip_crypto_ahash_setkey()
  *	Ahash setkey routine for hmac(sha1).
  */
-int eip_crypto_ahash_setkey(struct crypto_ahash *tfm, const u8 *key, unsigned int keylen)
+int eip_crypto_ahash_setkey(struct crypto_ahash *tfm, const u8 *key,
+				unsigned int keylen)
 {
-	char *alg_name = (char *)crypto_tfm_alg_driver_name(crypto_ahash_tfm(tfm));
-	struct eip_crypto_tfm_ctx *tfm_ctx = crypto_tfm_ctx(crypto_ahash_tfm(tfm));
+	char *alg_name = (char *)crypto_tfm_alg_driver_name
+						(crypto_ahash_tfm(tfm));
+	struct eip_crypto_tfm_ctx *tfm_ctx = crypto_tfm_ctx
+						(crypto_ahash_tfm(tfm));
 	struct eip_crypto_tfm_stats *tfm_stats = this_cpu_ptr(tfm_ctx->stats);
 	struct eip_crypto_tfm_stats *ahash_stats = this_cpu_ptr(ahash.stats);
 	struct eip_tr_info_crypto *crypto;
 	struct eip_tr_info info = {0};
 	struct eip_tr_base *base;
 	void *tr, *old_tr;
-
 
 	base = &info.base;
 	crypto = &info.crypto;
@@ -715,8 +778,10 @@ int eip_crypto_ahash_setkey(struct crypto_ahash *tfm, const u8 *key, unsigned in
  */
 int eip_crypto_ahash_tfm_init(struct ahash_request *req)
 {
-	struct crypto_tfm *tfm = crypto_ahash_tfm(crypto_ahash_reqtfm(req));
-	struct eip_crypto_ahash_req_ctx *rctx = ahash_request_ctx(req);
+	struct crypto_tfm *tfm = crypto_ahash_tfm
+				(crypto_ahash_reqtfm(req));
+	struct eip_crypto_ahash_req_ctx *rctx =
+				ahash_request_ctx(req);
 	struct eip_crypto_tfm_ctx *tfm_ctx = crypto_tfm_ctx(tfm);
 	char *alg_name = (char *)crypto_tfm_alg_driver_name(tfm);
 	struct eip_crypto_tfm_stats *ahash_stats;
@@ -732,6 +797,7 @@ int eip_crypto_ahash_tfm_init(struct ahash_request *req)
 	/*
 	 * Check if TR already exists.
 	 */
+
 	if(tfm_ctx->tr){
 		goto tr_allocated;
 	}
@@ -760,7 +826,8 @@ int eip_crypto_ahash_tfm_init(struct ahash_request *req)
 	tr = eip_tr_alloc(ahash.dma_ctx, &info);
 	if (!tr) {
 		pr_warn("%px: Unable to allocate new TR.\n", tfm_ctx);
-		crypto_ahash_set_flags(crypto_ahash_reqtfm(req), CRYPTO_TFM_RES_BAD_FLAGS);
+		crypto_ahash_set_flags(crypto_ahash_reqtfm(req),
+					CRYPTO_TFM_RES_BAD_FLAGS);
 		tfm_stats->tr_alloc_err++;
 		ahash_stats->tr_alloc_err++;
 		return -EBUSY;
@@ -787,7 +854,17 @@ tr_allocated:
 	 * Initialze the private context
 	 */
 	rctx->buf_count = 0;
-	rctx->diglen = crypto_ahash_digestsize(crypto_ahash_reqtfm(req));
+	if (strncmp(alg_name, "eip-zuc-eia3", CRYPTO_MAX_ALG_NAME) &&
+		strncmp(alg_name, "eip-snow3g-f9", CRYPTO_MAX_ALG_NAME)) {
+		rctx->diglen = crypto_ahash_digestsize
+				(crypto_ahash_reqtfm(req));
+		rctx->wireless = false;
+	} else {
+		rctx->diglen = OTA_MAC_LENGTH;
+		rctx->wireless = true;
+	}
+	EIP_CRYPTO_LOG("%s %s %p %d\n", __func__, alg_name,
+						rctx, rctx->wireless);
 	clear_bit(EIP_CRYPTO_AHASH_UPDATE_RES_BIT, &rctx->flags);
 	clear_bit(EIP_CRYPTO_AHASH_IN_PROG_BIT, &rctx->flags);
 	memset(rctx->digest, 0, ARRAY_SIZE(rctx->digest));
@@ -803,7 +880,8 @@ tr_allocated:
  */
 int eip_crypto_ahash_update(struct ahash_request *req)
 {
-	struct eip_crypto_tfm_ctx *tfm_ctx = crypto_ahash_ctx(crypto_ahash_reqtfm(req));
+	struct eip_crypto_tfm_ctx *tfm_ctx =
+				crypto_ahash_ctx(crypto_ahash_reqtfm(req));
 	struct eip_crypto_tfm_stats *tfm_stats = this_cpu_ptr(tfm_ctx->stats);
 	struct eip_crypto_tfm_stats *ahash_stats = this_cpu_ptr(ahash.stats);
 	struct eip_crypto_ahash_req_ctx *rctx = ahash_request_ctx(req);
@@ -811,6 +889,8 @@ int eip_crypto_ahash_update(struct ahash_request *req)
 	uint16_t nbytes = 0;
 	int ret = 0;
 
+
+	rctx->ahash_op_err = 0;
 	/*
 	 * Check if tfm is active or not.
 	 */
@@ -836,6 +916,7 @@ int eip_crypto_ahash_update(struct ahash_request *req)
 	/*
 	 * Initialize data scatterlist for hash result.
 	 */
+	memset(rctx->digest, 0, ARRAY_SIZE(rctx->digest));
 	sg_init_one(&rctx->res, rctx->digest, rctx->diglen);
 
 	/*
@@ -1050,7 +1131,8 @@ void eip_crypto_ahash_exit(struct device_node *node)
 		}
 
 		crypto_unregister_ahash(algo);
-		pr_info("%px: AHASH un-registration success. Algo: %s.\n", node, alg_name);
+		pr_info("AHASH un-registration success. Algo: %s.\n",
+					alg_name);
 	}
 
 	/*
@@ -1067,3 +1149,31 @@ void eip_crypto_ahash_exit(struct device_node *node)
 	eip_ctx_free(ahash.dma_ctx);
 	memset(&ahash, 0, sizeof(ahash));
 }
+
+void ahash_ota_request_set_crypt(
+	struct ahash_request *req,
+	struct scatterlist *src, u8 *result,
+	unsigned int nbytes,
+	uint32_t count,
+	uint32_t direction,
+	uint32_t fresh_bearer,
+	uint32_t bits_last_byte)
+{
+	struct eip_crypto_ahash_req_ctx *rctx = ahash_request_ctx(req);
+
+	ahash_request_set_crypt(req, src, result, nbytes);
+	rctx->count = count;
+	rctx->direction = direction;
+	rctx->fresh_bearer = fresh_bearer;
+	rctx->bits_last_byte = bits_last_byte;
+}
+
+
+int eip_crypto_ahash_ota_update(struct ahash_request *req)
+{
+	struct eip_crypto_tfm_ctx *tfm_ctx __attribute__((unused)) =
+				crypto_tfm_ctx(req->base.tfm);
+
+	pr_warn("ota ahash update is not supported");
+	return -ENOSYS;
+};

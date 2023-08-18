@@ -43,6 +43,17 @@ struct eip_crypto_tfm_stats {
 	uint64_t inactive_tfm;		/* TFM is inactive. */
 };
 
+struct eip_crypto_ota_stats {
+	uint64_t f8_req;
+	uint64_t f8_req_err;
+	uint64_t f9_req;
+	uint64_t f9_req_err;
+	uint64_t eea3_req;
+	uint64_t eea3_req_err;
+	uint64_t eia3_req;
+	uint64_t eia3_req_err;
+};
+
 /*
  * eip_crypto_tfm_ctx
  *	Context per transformation.
@@ -79,6 +90,7 @@ struct eip_crypto {
 
 	struct completion complete;	/* Completion object for entire cipher. */
 	struct dentry *root;		/* Debugfs entry per cipher. */
+	struct eip_crypto_ota_stats ota_stats;	/* OTA Statistics */
 };
 
 extern int eip_crypto_aead_init(struct device_node *node);
@@ -87,6 +99,8 @@ extern int eip_crypto_skcipher_init(struct device_node *node);
 extern void eip_crypto_skcipher_exit(struct device_node *node);
 extern int eip_crypto_ahash_init(struct device_node *node);
 extern void eip_crypto_ahash_exit(struct device_node *node);
+extern int eip_crypto_ota_init(struct device_node *node);
+extern void eip_crypto_ota_exit(struct device_node *node);
 
 /*
  * eip_crypto_tfm_add_tfmctx()
@@ -129,5 +143,61 @@ static inline void eip_crypto_del_tfmctx(struct eip_crypto *ctx, struct eip_cryp
  *	Generates summary of stats per CPU.
  */
 void eip_crypto_get_summary_stats(struct eip_crypto_tfm_stats *tfm_stats, struct eip_crypto_tfm_stats *stats);
+
+
+extern void skcipher_ota_request_set_crypt(
+	struct skcipher_request *req,
+	struct scatterlist *src,
+	struct scatterlist *dst,
+	unsigned int cryptlen,
+	void *iv,
+	uint32_t count,
+	uint32_t direction,
+	uint32_t bearer,
+	uint32_t bits_last_byte);
+
+extern void ahash_ota_request_set_crypt(
+		struct ahash_request *req,
+		struct scatterlist *src, u8 *result,
+		unsigned int nbytes,
+		uint32_t count,
+		uint32_t direction,
+		uint32_t fresh_bearer,
+		uint32_t bits_last_byte);
+
+extern int eip_ota_crytpo_integrity(
+	struct crypto_ahash *tfm,
+	char *key,
+	struct scatterlist *src,
+	u8 *hash_result,
+	unsigned int blen,
+	unsigned int count,
+	unsigned char direction,
+	unsigned int fresh_bearer);
+
+extern int eip_ota_crytpo_cipher(
+	struct crypto_skcipher *tfm,
+	char *key,
+	struct scatterlist *src,
+	struct scatterlist *dst,
+	unsigned int blen,
+	unsigned int count,
+	unsigned char direction,
+	unsigned char bearer);
+extern int eip_crypto_ota_init_debugfs(struct eip_crypto *p);
+extern void eip_crypto_ota_exit_debugfs(struct eip_crypto *p);
+void eip_hex_dump(unsigned char *buf, unsigned int len);
+
+extern char *snow_f8_driver;
+extern char *zuc_eea3_driver;
+extern char *snow_f9_driver;
+extern char *zuc_eia3_driver;
+
+extern bool eip_ota_crypto_print;
+
+#define EIP_CRYPTO_LOG(fmt, ...) do { \
+	if (eip_ota_crypto_print)\
+		pr_info(fmt, ##__VA_ARGS__);\
+} while (0)
 
 #endif /* __EIP_CRYPTO_H */

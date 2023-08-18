@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -110,10 +110,18 @@ static ssize_t eip_ctx_read_tr_stats(struct file *filep, char __user *ubuf, size
 	read_unlock_bh(&ctx->tr.lock);
 
 	spin_lock_bh(&tbl->lock);
-        len += snprintf(buf + len, max_buf_len - len, "Flows allocated - %llu \n", tbl->stats.alloc);
-        len += snprintf(buf + len, max_buf_len - len, "Flows deallocated - %llu \n", tbl->stats.free);
-        len += snprintf(buf + len, max_buf_len - len, "Total collisions - %llu \n", tbl->stats.collision);
-        len += snprintf(buf + len, max_buf_len - len, "Active collisions - %llu \n", tbl->stats.active_collision);
+	len += snprintf(
+		buf + len, max_buf_len - len, "Flows allocated - %llu\n",
+		tbl->stats.alloc);
+	len += snprintf(
+		buf + len, max_buf_len - len, "Flows deallocated - %llu\n",
+		tbl->stats.free);
+	len += snprintf(
+		buf + len, max_buf_len - len, "Total collisions - %llu\n",
+		tbl->stats.collision);
+	len += snprintf(
+		buf + len, max_buf_len - len, "Active collisions - %llu\n",
+		tbl->stats.active_collision);
 	spin_unlock_bh(&tbl->lock);
 
 	ret = simple_read_from_buffer(ubuf, count, ppos, buf, len);
@@ -331,3 +339,11 @@ bool eip_ctx_algo_supported(struct eip_ctx *ctx, const char *algo_name)
 	return true;
 }
 EXPORT_SYMBOL(eip_ctx_algo_supported);
+
+struct dentry *eip_get_debugfs_dir(void)
+{
+	struct eip_pdev *ep = platform_get_drvdata(eip_drv_g.pdev);
+
+	return ep->dentry;
+}
+EXPORT_SYMBOL(eip_get_debugfs_dir);

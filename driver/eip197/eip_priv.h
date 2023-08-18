@@ -126,5 +126,10 @@ struct eip_pdev {
 };
 
 extern struct eip_drv eip_drv_g;	/* Global Driver object */
+extern bool eip_ota_crypto_print;
+#define EIP_CRYPTO_DRV_LOG(fmt, ...) do { \
+	if (eip_ota_crypto_print)\
+		pr_info(fmt, ##__VA_ARGS__);\
+} while (0)
 
 #endif /* __EIP_PRIV_H */

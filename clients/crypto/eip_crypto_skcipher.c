@@ -22,6 +22,7 @@
 #include <crypto/algapi.h>
 #include <crypto/internal/skcipher.h>
 
+#include "eip_ota.h"
 #include "eip_crypto.h"
 
 /*
@@ -139,6 +140,54 @@ static struct skcipher_alg eip_crypto_skcipher_algo[] = {
 		.encrypt 	= eip_crypto_skcipher_encrypt,
 		.decrypt 	= eip_crypto_skcipher_decrypt,
 	},
+	{
+		/*
+		 * zuc eei3
+		 */
+		.base = {
+			.cra_name	= "zuc-eea3",
+			.cra_driver_name = "eip-zuc-eea3",
+			.cra_priority	= 10000,
+			.cra_flags	= CRYPTO_ALG_ASYNC,
+			.cra_blocksize	= 1,
+			.cra_ctxsize	= sizeof(struct eip_crypto_tfm_ctx),
+			.cra_alignmask	= 0,
+			.cra_module	= THIS_MODULE,
+		},
+
+		.init		= eip_crypto_skcipher_tfm_init,
+		.exit		= eip_crypto_skcipher_tfm_exit,
+		.ivsize		= 0,
+		.min_keysize	= OTA_KEY_LENGTH,
+		.max_keysize	= OTA_KEY_LENGTH,
+		.setkey		= eip_crypto_skcipher_setkey,
+		.encrypt	= eip_crypto_skcipher_encrypt,
+		.decrypt	= eip_crypto_skcipher_decrypt,
+	},
+	{
+		/*
+		 * zuc eei3
+		 */
+		.base = {
+			.cra_name	= "snow3g-f8",
+			.cra_driver_name = "eip-snow3g-f8",
+			.cra_priority	= 10000,
+			.cra_flags	= CRYPTO_ALG_ASYNC,
+			.cra_blocksize	= 1,
+			.cra_ctxsize	= sizeof(struct eip_crypto_tfm_ctx),
+			.cra_alignmask	= 0,
+			.cra_module	= THIS_MODULE,
+		},
+
+		.init		= eip_crypto_skcipher_tfm_init,
+		.exit		= eip_crypto_skcipher_tfm_exit,
+		.ivsize		= 0,
+		.min_keysize	= OTA_KEY_LENGTH,
+		.max_keysize	= OTA_KEY_LENGTH,
+		.setkey		= eip_crypto_skcipher_setkey,
+		.encrypt	= eip_crypto_skcipher_encrypt,
+		.decrypt	= eip_crypto_skcipher_decrypt,
+	},
 };
 
 /*
@@ -151,7 +200,6 @@ static int eip_crypto_skcipher_tfm_init(struct crypto_skcipher *sk_tfm)
 	struct eip_crypto_tfm_ctx *tfm_ctx = crypto_tfm_ctx(base);
 
 	BUG_ON(!tfm_ctx);
-
 	/*
 	 * Initialize TFM.
 	 */
@@ -181,7 +229,8 @@ static int eip_crypto_skcipher_tfm_init(struct crypto_skcipher *sk_tfm)
 	/*
 	 * set this tfm reqsize to the transform specific structure
 	 */
-	crypto_skcipher_set_reqsize(sk_tfm, sizeof(crypto_skcipher_ivsize(sk_tfm)));
+	crypto_skcipher_set_reqsize(sk_tfm,
+			sizeof(struct eip_crypto_skcipher_req_ctx));
 
 	return 0;
 }
@@ -196,7 +245,6 @@ static void eip_crypto_skcipher_tfm_exit(struct crypto_skcipher *sk_tfm)
 	struct eip_crypto_tfm_ctx *tfm_ctx = crypto_tfm_ctx(base);
 
 	BUG_ON(!tfm_ctx);
-
 	atomic_set(&tfm_ctx->active, 0);
 
 	/*
@@ -428,10 +476,13 @@ static void eip_crypto_skcipher_enc_err(void *app_data, eip_req_t eip_req, int e
 	struct eip_crypto_tfm_ctx *tfm_ctx = (struct eip_crypto_tfm_ctx *)app_data;
 	struct eip_crypto_tfm_stats *tfm_stats = this_cpu_ptr(tfm_ctx->stats);
 	struct eip_crypto_tfm_stats *sk_stats = this_cpu_ptr(skcipher.stats);
+	struct skcipher_request *req = eip_req2skcipher_request(eip_req);
+	struct eip_crypto_skcipher_req_ctx *rctx = skcipher_request_ctx(req);
 
 	/*
 	 * Increment hardware stats.
 	 */
+	rctx->skcipher_op_err = err;
 	if (err) {
 		tfm_stats->hw_err++;
 		sk_stats->hw_err++;
@@ -487,10 +538,13 @@ static void eip_crypto_skcipher_dec_err(void *app_data, eip_req_t eip_req, int e
 	struct eip_crypto_tfm_ctx *tfm_ctx = (struct eip_crypto_tfm_ctx *)app_data;
 	struct eip_crypto_tfm_stats *tfm_stats = this_cpu_ptr(tfm_ctx->stats);
 	struct eip_crypto_tfm_stats *sk_stats = this_cpu_ptr(skcipher.stats);
+	struct skcipher_request *req = eip_req2skcipher_request(eip_req);
+	struct eip_crypto_skcipher_req_ctx *rctx = skcipher_request_ctx(req);
 
 	/*
 	 * Increment hardware stats.
 	 */
+	rctx->skcipher_op_err = err;
 	if (err) {
 		tfm_stats->hw_err++;
 		sk_stats->hw_err++;
@@ -590,7 +644,10 @@ static int eip_crypto_skcipher_encrypt(struct skcipher_request *req)
 	uint16_t cryptlen = req->cryptlen;
 	struct eip_tr *tr = NULL;
 	int ret;
+	struct eip_crypto_skcipher_req_ctx *rctx = skcipher_request_ctx(req);
 
+
+	rctx->skcipher_op_err = 0;
 	/*
 	 * Check if tfm is active or not.
 	 */
@@ -651,6 +708,10 @@ static int eip_crypto_skcipher_decrypt(struct skcipher_request *req)
 	uint16_t cryptlen = req->cryptlen;
 	struct eip_tr *tr = NULL;
 	int ret;
+	struct eip_crypto_skcipher_req_ctx *rctx = skcipher_request_ctx(req);
+
+
+	rctx->skcipher_op_err = 0;
 
 	/*
 	 * Check if tfm is active or not.
@@ -818,4 +879,24 @@ void eip_crypto_skcipher_exit(struct device_node *node)
 	 */
 	eip_ctx_free(skcipher.dma_ctx);
 	memset(&skcipher, 0, sizeof(skcipher));
+}
+
+void skcipher_ota_request_set_crypt(
+	struct skcipher_request *req,
+	struct scatterlist *src,
+	struct scatterlist *dst,
+	unsigned int cryptlen,
+	void *iv,
+	uint32_t count,
+	uint32_t direction,
+	uint32_t bearer,
+	uint32_t bits_last_byte)
+{
+	struct eip_crypto_skcipher_req_ctx *rctx = skcipher_request_ctx(req);
+
+	skcipher_request_set_crypt(req, src, dst, cryptlen, iv);
+	rctx->count = count;
+	rctx->direction = direction;
+	rctx->bearer = bearer;
+	rctx->bits_last_byte = bits_last_byte;
 }

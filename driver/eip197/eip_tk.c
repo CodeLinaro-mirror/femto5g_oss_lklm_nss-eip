@@ -19,6 +19,7 @@
 #include <linux/module.h>
 #include <crypto/gcm.h>
 #include <crypto/aes.h>
+#include <crypto/internal/skcipher.h>
 #include "eip_priv.h"
 
 /*
@@ -121,6 +122,67 @@ uint8_t eip_tk_enc_3des(struct eip_tk *tk, struct eip_tr *tr, eip_req_t eip_req,
 	return (tk_word - tk->words);
 }
 EXPORT_SYMBOL(eip_tk_enc_3des);
+
+/*
+ * eip_tk_ota_efill()
+ *     Fill encryption tokens.
+ */
+uint8_t eip_tk_ota_efill(struct eip_tk *tk, struct eip_tr *tr,
+				eip_req_t eip_req, uint32_t *cmd_tk_hdr)
+{
+	struct skcipher_request *req = eip_req2skcipher_request(eip_req);
+	struct eip_crypto_skcipher_req_ctx *rctx = skcipher_request_ctx(req);
+	uint32_t *tk_word = tk->words;
+	uint32_t iv_word0;
+	uint32_t iv_word1;
+	int i;
+
+	/*
+	 * Fill token control info.
+	 */
+	*tk_word++ = tr->ctrl_words[0] | EIP_TK_CTRL_OP_ENC;
+	*tk_word++ = tr->ctrl_words[1];
+
+	/*
+	 * We construct IV here.
+	 */
+	iv_word0 = rctx->count;
+	iv_word0 =
+		(iv_word0 & 0xff000000) >> 24 |
+		(iv_word0 & 0xff0000) >> 8 |
+		(iv_word0 & 0xff00) << 8 |
+		(iv_word0 & 0xff) << 24;
+
+	iv_word1 = (rctx->bearer & 0x1f) << 3 | (rctx->direction & 0x1) << 2;
+	*tk_word++ = iv_word0;
+	*tk_word++ = iv_word1;
+	*tk_word++ = iv_word0;
+	*tk_word++ = iv_word1;
+
+	/*
+	 * Fill encryption instructions.
+	 */
+	*tk_word++ = EIP_TK_INST_BYPASS | 0;
+	*tk_word++ = EIP_TK_INST_OTA_ENC | req->cryptlen; /* OTA Encrypt data */
+
+	/*
+	 * Fill token header.
+	 */
+	*cmd_tk_hdr |= EIP_HW_TOKEN_HDR_CRYPTO_IV16;
+	*cmd_tk_hdr |= (EIP_HW_TOKEN_HDR_OUTBOUND | req->cryptlen);
+
+	EIP_CRYPTO_DRV_LOG("%s tk addr %p\n", __func__, tk->words);
+	/*
+	 * Total token words.
+	 */
+
+	for (i = 0; i < tk_word - tk->words; i++)
+		EIP_CRYPTO_DRV_LOG("tk word %d %x\n", i, *(tk->words + i));
+	EIP_CRYPTO_DRV_LOG("command token header %x\n", *(cmd_tk_hdr));
+
+	return (tk_word - tk->words);
+}
+EXPORT_SYMBOL(eip_tk_ota_efill);
 
 /*
  * eip_tk_dec_3des()
@@ -312,6 +374,7 @@ uint8_t eip_tk_dec_ctr_rfc(struct eip_tk *tk, struct eip_tr *tr, eip_req_t eip_r
 	*tk_word++ = tr->ctrl_words[0] | EIP_TK_CTRL_OP_DEC;
 	*tk_word++ = tr->ctrl_words[1];
 
+
 	/*
 	 * We construct IV here from cached nonce during setkey.
 	 * Byte[0]: nonce from key.
@@ -378,6 +441,85 @@ uint8_t eip_tk_auth(struct eip_tk *tk, struct eip_tr *tr, eip_req_t eip_req, uin
 	return (tk_word - tk->words);
 }
 EXPORT_SYMBOL(eip_tk_auth);
+
+/*
+ * eip_tk_auth(_ota)
+ *	Fill auth tokens.
+ */
+uint8_t eip_tk_auth_ota(struct eip_tk *tk, struct eip_tr *tr,
+		eip_req_t eip_req, uint32_t *cmd_tk_hdr)
+{
+	struct ahash_request *req = eip_req2ahash_request(eip_req);
+	uint32_t *tk_word = tk->words;
+	uint32_t iv_word0;
+	uint32_t iv_word1;
+	struct eip_crypto_ahash_req_ctx *rctx = ahash_request_ctx(req);
+	int i;
+
+	/*
+	 * Fill token control info.
+	 */
+	*tk_word++ = tr->ctrl_words[0];
+	tr->ctrl_words[1] |= (rctx->direction & 0x1) << 18;
+	*tk_word++ = tr->ctrl_words[1];
+
+	/*
+	 * Fill the instructions.
+	 */
+
+	iv_word0 = rctx->count;
+	iv_word0 =
+		(iv_word0 & 0xff000000) >> 24 |
+		(iv_word0 & 0xff0000) >> 8 |
+		(iv_word0 & 0xff00) << 8 |
+		(iv_word0 & 0xff) << 24;
+
+	if ((tr->ctrl_words[0] & (0xf << 23)) == EIP_HW_CTX_ALGO_SNOW3G_F9) {
+		iv_word1 =
+			(rctx->fresh_bearer & 0xff000000) >> 24 |
+			(rctx->fresh_bearer & 0xff0000) >> 8 |
+			(rctx->fresh_bearer & 0xff00) << 8 |
+			(rctx->fresh_bearer & 0xff) << 24;
+	} else {
+		iv_word1 = (rctx->fresh_bearer & 0x1f) << 3;
+	}
+
+	*tk_word++ = rctx->bits_last_byte;
+	*tk_word++ = EIP_TX_INST_OTA_INS_CTX | 16;
+	*tk_word++ = iv_word0;
+	*tk_word++ = iv_word1;
+	*tk_word++ = iv_word0;
+	*tk_word++ = iv_word1;
+
+	/* *tk_word++ = EIP_TK_INST_BYPASS | (req->nbytes & 0xffff); */
+
+	/* Generate hash. */
+	*tk_word++ = EIP_TK_INST_OTA_HASH | req->nbytes;
+
+	*tk_word++ = EIP_TK_INST_HMAC_ADD | OTA_MAC_LENGTH;/* Fetch hash. */
+
+	/*
+	 * Fill token header.
+	 */
+	*cmd_tk_hdr |= EIP_HW_TOKEN_HDR_CRYPTO_CMN | EIP_HW_TOKEN_HDR_UBIT;
+	*cmd_tk_hdr |= (EIP_HW_TOKEN_HDR_OUTBOUND | req->nbytes);
+
+	EIP_CRYPTO_DRV_LOG("%s tk addr %p cmd_tk_hdr 0x%x\n", __func__,
+						tk->words, *cmd_tk_hdr);
+
+	/*
+	 * Total token words.
+	 */
+	if (!eip_ota_crypto_print)
+		goto out;
+	for (i = 0; i < tk_word - tk->words; i++)
+		pr_info("tk word %d %x\n", i, *(tk->words + i));
+	pr_info("command token header %x\n", *(cmd_tk_hdr));
+
+out:
+	return (tk_word - tk->words);
+}
+EXPORT_SYMBOL(eip_tk_auth_ota);
 
 /*
  * eip_tk_encauth_cbc()
@@ -633,6 +775,7 @@ uint8_t eip_tk_digest(struct eip_tk *tk, struct eip_tr *tr, struct scatterlist *
 			tr->digest_len, pad_words, sg->length);
 	return (tk_word - tk->words);
 }
+
 
 /*
  * eip_tk_encauth_gcm()

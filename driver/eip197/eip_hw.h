@@ -386,6 +386,7 @@
 #define EIP_HW_PE_EIP96_OUT_BUF_CTRL (EIP_HW_PE_EIP96_BASE + 0x1CU)
 #define EIP_HW_PE_EIP96_LFSR_LO (EIP_HW_PE_EIP96_BASE + 0x70U)
 #define EIP_HW_PE_EIP96_LFSR_HI (EIP_HW_PE_EIP96_BASE + 0x74U)
+#define EIP_HW_PE_EIP96_OPTIONS (EIP_HW_PE_EIP96_BASE + 0x3F8U)
 #define EIP_HW_PE_EIP96_VERSION (EIP_HW_PE_EIP96_BASE + 0x3FCU)
 #define EIP_HW_PE_EIP96_ECN_TABLE(x) (EIP_HW_PE_EIP96_BASE + 0x3E0U + ((x) * 4U))
 
@@ -596,6 +597,8 @@
 #define EIP_HW_CTX_ALGO_AES128 (0x5U << 17)
 #define EIP_HW_CTX_ALGO_AES192 (0x6U << 17)
 #define EIP_HW_CTX_ALGO_AES256 (0x7U << 17)
+#define EIP_HW_CTX_ALGO_ZUC_EEA   (0xCU << 17)
+#define EIP_HW_CTX_ALGO_SNOW3G_F8 (0x9U << 17)
 
 /*
  * Context Field auth algorithm
@@ -607,11 +610,14 @@
 #define EIP_HW_CTX_ALGO_SHA512 (0x5U << 23)
 #define EIP_HW_CTX_ALGO_SHA384 (0x6U << 23)
 #define EIP_HW_CTX_ALGO_GHASH  (0x4U << 23)
+#define EIP_HW_CTX_ALGO_ZUC_EIA   (0x5U << 23)
+#define EIP_HW_CTX_ALGO_SNOW3G_F9 (0x6U << 23)
 
 /*
  * Context Field digest type
  */
 #define EIP_HW_CTX_AUTH_MODE_HASH (0x1U << 21)
+#define EIP_HW_CTX_AUTH_MODE_OTA  (0x2U << 21)
 #define EIP_HW_CTX_AUTH_MODE_GMAC (0x2U << 21)
 #define EIP_HW_CTX_AUTH_MODE_HMAC (0x3U << 21)
 
@@ -630,6 +636,7 @@
  */
 #define EIP_HW_CTX_CIPHER_MODE_ECB 0x0
 #define EIP_HW_CTX_CIPHER_MODE_CBC 0x1U
+#define EIP_HW_CTX_CIPHER_MODE_OTA 0x1U
 #define EIP_HW_CTX_CIPHER_MODE_CTR 0x2U
 #define EIP_HW_CTX_CIPHER_MODE_GCM ((0x1U << 17) | 0x2U)
 
@@ -695,6 +702,9 @@
 
 #define EIP_HW_CTRL_TOP_HMAC_ADD (0x2U << 0)
 
+#define EIP_HW_CTRL_TOP_OUTBOUND_HASH (0x2U << 0)
+#define EIP_HW_CTRL_TOP_INBOUND_HASH (0x3U << 0)
+
 /*
  * HW token macros
  */
@@ -707,6 +717,7 @@
 #define EIP_HW_TOKEN_HDR_CTX_CTRL 0x02000000U 	/* context control present in token. */
 #define EIP_HW_TOKEN_HDR_IV8 0x18000000U 		/* 8 bytes of IV. */
 #define EIP_HW_TOKEN_HDR_IV16 0x1C000000U 		/* 16 bytes of IV. */
+#define EIP_HW_TOKEN_HDR_UBIT (1 << 29)         /* upper layer header */
 
 #define EIP_HW_TOKEN_HDR_CMN (EIP_HW_TOKEN_HDR_BASIC | EIP_HW_TOKEN_HDR_CTX_PTR | EIP_HW_TOKEN_HDR_APP_ID)
 #define EIP_HW_TOKEN_HDR_DIGEST (EIP_HW_TOKEN_HDR_CMN | EIP_HW_TOKEN_HDR_CTX_CTRL)

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -899,6 +899,10 @@ int eip_hw_init(struct platform_device *pdev)
 
 
 	of_node_put(np);
+
+	pr_info("%s eip options %x eip version %x\n", __func__,
+			ioread32(base_addr + EIP_HW_PE_EIP96_OPTIONS),
+			ioread32(base_addr + EIP_HW_PE_EIP96_VERSION));
 	return 0;
 
 /*
