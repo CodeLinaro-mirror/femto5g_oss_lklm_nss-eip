@@ -150,10 +150,32 @@ static int qcota_release(struct inode *inode, struct file *file)
 	struct ota_dev_control *podev;
 	struct ota_control *pfile;
 	int ret = 0;
+	enum qce_ota_algo_enum alg;
 
 	pfile = file->private_data;
 	if (!pfile)
 		return  -ENOENT;
+
+	alg = QCE_OTA_ALGO_SNOW3G;
+	if (pfile->sktfm[alg]) {
+		crypto_free_skcipher(pfile->sktfm[alg]);
+		pfile->sktfm[alg] = NULL;
+	}
+	if (pfile->ahtfm[alg]) {
+		crypto_free_ahash(pfile->ahtfm[alg]);
+		pfile->ahtfm[alg] = NULL;
+	}
+
+	alg = QCE_OTA_ALGO_ZUC;
+	if (pfile->sktfm[alg]) {
+		crypto_free_skcipher(pfile->sktfm[alg]);
+		pfile->sktfm[alg] = NULL;
+	}
+	if (pfile->ahtfm[alg]) {
+		crypto_free_ahash(pfile->ahtfm[alg]);
+		pfile->ahtfm[alg] = NULL;
+	}
+
 	podev = pfile->pdev;
 	if (podev != NULL && podev->magic != OTA_MAGIC) {
 		pr_err("%s: invalid handle %pK\n", __func__, podev);
@@ -173,7 +195,7 @@ static int qcota_ioctl_f8_req(struct file *file, unsigned int cmd,
 	uint8_t *user_src, *user_dst;
 	uint8_t *k_buf = NULL;
 	uint8_t *k_buf_dst = NULL;
-	int ret;
+	int ret = 0;
 	struct crypto_skcipher *tfm = NULL;
 	char remain_byte;
 	char bitmask;
@@ -198,12 +220,14 @@ static int qcota_ioctl_f8_req(struct file *file, unsigned int cmd,
 	if (!tfm)
 		return -EINVAL;
 	k_buf = kmalloc(total, GFP_KERNEL);
-	if (k_buf == NULL)
-		return -ENOMEM;
+	if (k_buf == NULL) {
+		ret =  -ENOMEM;
+		goto out;
+	}
 	k_buf_dst = kmalloc(total, GFP_KERNEL);
 	if (k_buf_dst == NULL) {
-		kfree(k_buf);
-		return -ENOMEM;
+		ret =  -ENOMEM;
+		goto out;
 	}
 	/* k_buf returned from kmalloc should be cache line aligned */
 	if (copy_from_user(k_buf, (void __user *)user_src, total)) {
@@ -254,23 +278,30 @@ static int qcota_ioctl_f9_req(struct file *file, unsigned int cmd,
 	pfile = file->private_data;
 	if (!pfile)
 		return -ENOENT;
-	if (copy_from_user(&req, (void __user *)arg, sizeof(struct qce_f9_req)))
+	if (!arg)
+		return -EINVAL;
+	if (copy_from_user(&req, (void __user *)arg,
+			sizeof(struct qce_f9_req)))
 		return -EFAULT;
 	msize = req.msize;
 	user_src = req.message;
-	user_mac_i = req.mac_i;
-	if (!msize || !user_src || !user_mac_i)
-		return 0;
+	user_mac_i = ((char *)arg) +
+		offsetof(struct qce_f9_req, mac_i);
 
+	if (!msize)
+		return -EINVAL;
+	if (!user_src)
+		return -EFAULT;
 	if (req.algorithm == QCE_OTA_ALGO_SNOW3G ||
-				req.algorithm == QCE_OTA_ALGO_ZUC)
+			req.algorithm == QCE_OTA_ALGO_ZUC)
 		tfm =  pfile->ahtfm[req.algorithm];
 	if (!tfm)
 		return -EINVAL;
 	k_buf = kmalloc(msize, GFP_KERNEL);
 	if (k_buf == NULL)
 		return -ENOMEM;
-	if (copy_from_user(k_buf, (void __user *)user_src, msize)) {
+	if (copy_from_user(k_buf, (void __user *)user_src,
+				msize)) {
 		ret =  -EFAULT;
 		goto out;
 	}
@@ -286,7 +317,7 @@ static int qcota_ioctl_f9_req(struct file *file, unsigned int cmd,
 			req.direction,
 			req.fresh_bearer);
 	if (!ret && copy_to_user(user_mac_i, result, OTA_MAC_SIZE))
-		ret = EFAULT;
+		ret = -EFAULT;
 out:
 	kfree(k_buf);
 	return ret;
@@ -299,7 +330,6 @@ static int qcota_ioctl_connection(struct file *file, unsigned int cmd,
 	struct ota_control *pfile;
 	struct crypto_ahash *ahtfm;
 	char *driver;
-
 
 	pfile = file->private_data;
 	if (!pfile)
@@ -595,5 +625,4 @@ void eip_crypto_ota_exit(struct device_node *node)
 {
 	qcota_remove();
 	eip_crypto_ota_exit_debugfs(&eip_ota_crypto);
-	pr_info("%s\n", __func__);
 }
