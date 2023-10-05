@@ -133,7 +133,7 @@ void eip_hex_dump(unsigned char *buf, unsigned int len)
 EXPORT_SYMBOL(eip_hex_dump);
 
 
-static void eip_ota_crytpo_test0(void)
+static void eip_ota_crypto_test0(void)
 {
 	if (eip_ota_crypto_print)
 		eip_ota_crypto_print = false;
@@ -142,7 +142,7 @@ static void eip_ota_crytpo_test0(void)
 	pr_info("eip_ota_crypto_print %d\n", eip_ota_crypto_print);
 }
 
-static void eip_ota_crytpo_test1(void)
+static void eip_ota_crypto_test1(void)
 {
 	struct crypto_skcipher *tfm;
 	int ret;
@@ -236,8 +236,9 @@ out:
 	crypto_free_skcipher(tfm);
 }
 
-static void eip_ota_crytpo_test2(void)
+static void eip_ota_crypto_test2(void)
 {
+	struct ota_crypto_skcipher ota_skcipher;
 	struct crypto_skcipher *tfm;
 	int ret;
 #ifdef SNOW3G_TEST1
@@ -342,6 +343,8 @@ static void eip_ota_crytpo_test2(void)
 		eip_ota_crypto_print = false;
 		return;
 	}
+	ota_skcipher.tfm = tfm;
+	memset(ota_skcipher.key, 0, OTA_KEY_LENGTH);
 
 	ivsize = crypto_skcipher_ivsize(tfm);
 	pr_info("iv size %d\n", ivsize);
@@ -357,10 +360,10 @@ static void eip_ota_crytpo_test2(void)
 	sg_init_one(&src, srcbuf, len);
 	sg_init_one(&dst, dstbuf, len);
 
-	ret = eip_ota_crytpo_cipher(tfm, key, &src, &dst, blen, count,
+	ret = eip_ota_crypto_cipher(&ota_skcipher, key, &src, &dst, blen, count,
 		direction, bearer);
 	if (ret) {
-		pr_info("eip_ota_crytpo_cipher failed ret %d\n", ret);
+		pr_info("eip_ota_crypto_cipher failed ret %d\n", ret);
 		goto out;
 	}
 
@@ -390,9 +393,10 @@ out:
 	eip_ota_crypto_print = false;
 }
 
-static void eip_ota_crytpo_test3(void)
+static void eip_ota_crypto_test3(void)
 {
 	int ret = 0;
+	struct ota_crypto_ahash ota_ahash;
 	struct crypto_ahash *tfm;
 	unsigned int digestsize;
 	char *driver = snow_f9_driver;
@@ -450,6 +454,8 @@ static void eip_ota_crytpo_test3(void)
 	eip_ota_crypto_print = true;
 
 	tfm = crypto_alloc_ahash(driver, 0, 0);
+	ota_ahash.tfm = tfm;
+	memset(ota_ahash.key, 0, OTA_KEY_LENGTH);
 	if (IS_ERR(tfm)) {
 		pr_err("alg: cipher: Failed to load transform for %s %ld\n",
 				driver, PTR_ERR(tfm));
@@ -468,10 +474,10 @@ static void eip_ota_crytpo_test3(void)
 	sg_init_one(&src, srcbuf, psize);
 	memset(result, 0, sizeof(result));
 
-	ret = eip_ota_crytpo_integrity(
-		tfm, key, &src, result, blen, count, direction, fresh);
+	ret = eip_ota_crypto_integrity(
+		&ota_ahash, key, &src, result, blen, count, direction, fresh);
 	if (ret)
-		pr_err("eip_ota_crytpo_integrity failed, ret %d\n", ret);
+		pr_err("eip_ota_crypto_integrity failed, ret %d\n", ret);
 	if (memcmp(result, digest, digestsize)) {
 		pr_warn("digest don't compare!!\n");
 		pr_info("should be %x %x %x %x\n", digest[0], digest[1],
@@ -488,9 +494,10 @@ out:
 	eip_ota_crypto_print = false;
 }
 
-static void eip_ota_crytpo_test4(void)
+static void eip_ota_crypto_test4(void)
 {
 	struct crypto_skcipher *tfm;
+	struct ota_crypto_skcipher ota_skcipher;
 	int ret;
 #ifdef ZUC_EEA3_TEST1
 	char key[OTA_KEY_LENGTH] =  {
@@ -684,6 +691,8 @@ static void eip_ota_crytpo_test4(void)
 		eip_ota_crypto_print = false;
 		return;
 	}
+	ota_skcipher.tfm = tfm;
+	memset(ota_skcipher.key, 0, OTA_KEY_LENGTH);
 
 	ivsize = crypto_skcipher_ivsize(tfm);
 	pr_info("iv size %d\n", ivsize);
@@ -700,10 +709,10 @@ static void eip_ota_crytpo_test4(void)
 	sg_init_one(&src, srcbuf, len);
 	sg_init_one(&dst, dstbuf, len);
 
-	ret = eip_ota_crytpo_cipher(tfm, key, &src, &dst, blen, count,
+	ret = eip_ota_crypto_cipher(&ota_skcipher, key, &src, &dst, blen, count,
 		direction, bearer);
 	if (ret) {
-		pr_err("eip_ota_crytpo_cipher failed ret %d\n", ret);
+		pr_err("eip_ota_crypto_cipher failed ret %d\n", ret);
 		goto out;
 	}
 
@@ -732,9 +741,10 @@ out:
 	eip_ota_crypto_print = false;
 }
 
-static void eip_ota_crytpo_test5(void)
+static void eip_ota_crypto_test5(void)
 {
 	int ret = 0;
+	struct ota_crypto_ahash ota_ahash;
 	struct crypto_ahash *tfm;
 	unsigned int digestsize;
 
@@ -921,6 +931,8 @@ static void eip_ota_crytpo_test5(void)
 		return;
 
 	}
+	ota_ahash.tfm = tfm;
+	memset(ota_ahash.key, 0, OTA_KEY_LENGTH);
 	digestsize = crypto_ahash_digestsize(tfm);
 	pr_info("digest size %d\n", digestsize);
 
@@ -932,10 +944,10 @@ static void eip_ota_crytpo_test5(void)
 	memcpy(srcbuf, plaintext, psize);
 	sg_init_one(&src, srcbuf, psize);
 	memset(result, 0, sizeof(result));
-	ret = eip_ota_crytpo_integrity(
-		tfm, key, &src, result, blen, count, direction, bearer);
+	ret = eip_ota_crypto_integrity(
+		&ota_ahash, key, &src, result, blen, count, direction, bearer);
 	if (ret)
-		pr_err("eip_ota_crytpo_integrity failed, ret %d\n", ret);
+		pr_err("eip_ota_crypto_integrity failed, ret %d\n", ret);
 	if (memcmp(result, digest, digestsize)) {
 		pr_warn("digest don't compare!!\n");
 		pr_info("should be %x %x %x %x\n", digest[0], digest[1],
@@ -951,7 +963,7 @@ out:
 	eip_ota_crypto_print = false;
 }
 
-static void eip_ota_crytpo_test6(void)
+static void eip_ota_crypto_test6(void)
 {
 	int ret;
 
@@ -964,7 +976,7 @@ static void eip_ota_crytpo_test6(void)
 	pr_info("%s done %x\n", __func__, ret);
 }
 
-static void eip_ota_crytpo_test7(void)
+static void eip_ota_crypto_test7(void)
 {
 	int ret;
 
@@ -974,7 +986,7 @@ static void eip_ota_crytpo_test7(void)
 
 }
 
-static void eip_ota_crytpo_test8(void)
+static void eip_ota_crypto_test8(void)
 {
 	int ret = 0;
 	struct crypto_ahash *tfm;
@@ -1083,31 +1095,31 @@ static ssize_t debugfs_ota_crypto_test(
 		return -EFAULT;
 	switch (value) {
 	case 0:
-		eip_ota_crytpo_test0();
+		eip_ota_crypto_test0();
 		break;
 	case 1:
-		eip_ota_crytpo_test1();
+		eip_ota_crypto_test1();
 		break;
 	case 2:
-		eip_ota_crytpo_test2();
+		eip_ota_crypto_test2();
 		break;
 	case 3:
-		eip_ota_crytpo_test3();
+		eip_ota_crypto_test3();
 		break;
 	case 4:
-		eip_ota_crytpo_test4();
+		eip_ota_crypto_test4();
 		break;
 	case 5:
-		eip_ota_crytpo_test5();
+		eip_ota_crypto_test5();
 		break;
 	case 6:
-		eip_ota_crytpo_test6();
+		eip_ota_crypto_test6();
 		break;
 	case 7:
-		eip_ota_crytpo_test7();
+		eip_ota_crypto_test7();
 		break;
 	case 8:
-		eip_ota_crytpo_test8();
+		eip_ota_crypto_test8();
 		break;
 	case 99:
 	default:

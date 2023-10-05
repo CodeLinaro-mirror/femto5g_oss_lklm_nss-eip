@@ -55,6 +55,22 @@ struct eip_crypto_ota_stats {
 };
 
 /*
+ * ota_crypto_ahash: ota ahash context.
+ */
+struct ota_crypto_ahash {
+	struct crypto_ahash *tfm;
+	char key[OTA_KEY_LENGTH];
+};
+
+/*
+ * ota_crypto_ahash: ota skcipher context.
+ */
+struct ota_crypto_skcipher {
+	struct crypto_skcipher *tfm;
+	char key[OTA_KEY_LENGTH];
+};
+
+/*
  * eip_crypto_tfm_ctx
  *	Context per transformation.
  */
@@ -165,8 +181,8 @@ extern void ahash_ota_request_set_crypt(
 		uint32_t fresh_bearer,
 		uint32_t bits_last_byte);
 
-extern int eip_ota_crytpo_integrity(
-	struct crypto_ahash *tfm,
+extern int eip_ota_crypto_integrity(
+	struct ota_crypto_ahash *ota_ahash,
 	char *key,
 	struct scatterlist *src,
 	u8 *hash_result,
@@ -175,8 +191,8 @@ extern int eip_ota_crytpo_integrity(
 	unsigned char direction,
 	unsigned int fresh_bearer);
 
-extern int eip_ota_crytpo_cipher(
-	struct crypto_skcipher *tfm,
+extern int eip_ota_crypto_cipher(
+	struct ota_crypto_skcipher *ota_skcipher,
 	char *key,
 	struct scatterlist *src,
 	struct scatterlist *dst,

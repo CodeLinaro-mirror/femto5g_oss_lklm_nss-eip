@@ -170,11 +170,9 @@ bool eip_tr_skcipher_init(struct eip_tr *tr, struct eip_tr_info *info, const str
 
 	EIP_CRYPTO_DRV_LOG("keylen %d ctx_sz %d ,commnad word ",
 			base->cipher.key_len, ctx_sz);
-	if (eip_ota_crypto_print) {
-		for (i = 0; i < ctx_sz; i++)
-			pr_info(" 0x%x\n", tr->hw_words[i + EIP_HW_MAX_CTRL]);
-		pr_info("\n");
-	}
+	for (i = 0; i < ctx_sz; i++)
+		EIP_CRYPTO_DRV_LOG(
+			" 0x%x\n", tr->hw_words[i + EIP_HW_MAX_CTRL]);
 
 	if (strstr(base->alg_name, "eip-zuc-eea3")) {
 		tr->ctrl_words[0] |= (EIP_HW_CTX_ALGO_ZUC_EEA |
