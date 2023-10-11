@@ -55,18 +55,19 @@ struct eip_crypto_ota_stats {
 };
 
 /*
- * ota_crypto_ahash: ota ahash context.
+ * ota_crypto_connection: ota connection context.
  */
-struct ota_crypto_ahash {
-	struct crypto_ahash *tfm;
-	char key[OTA_KEY_LENGTH];
-};
+struct ota_crypto_connection {
+	struct list_head node;
+	unsigned int signature;
 
-/*
- * ota_crypto_ahash: ota skcipher context.
- */
-struct ota_crypto_skcipher {
-	struct crypto_skcipher *tfm;
+	/* if ahash_tfm is NULL, connection is for skcipher_tfm */
+	struct crypto_ahash *ahash_tfm;
+
+	/* if skcipher_tfm is NULL, connection is for ahash_tfm  */
+	struct crypto_skcipher *skcipher_tfm;
+	atomic_t usage_count;		/* connection usage count. */
+	unsigned int active;		/* connection state(active/inactive). */
 	char key[OTA_KEY_LENGTH];
 };
 
@@ -182,7 +183,7 @@ extern void ahash_ota_request_set_crypt(
 		uint32_t bits_last_byte);
 
 extern int eip_ota_crypto_integrity(
-	struct ota_crypto_ahash *ota_ahash,
+	struct ota_crypto_connection *ota_conn,
 	char *key,
 	struct scatterlist *src,
 	u8 *hash_result,
@@ -192,7 +193,7 @@ extern int eip_ota_crypto_integrity(
 	unsigned int fresh_bearer);
 
 extern int eip_ota_crypto_cipher(
-	struct ota_crypto_skcipher *ota_skcipher,
+	struct ota_crypto_connection *ota_conn,
 	char *key,
 	struct scatterlist *src,
 	struct scatterlist *dst,

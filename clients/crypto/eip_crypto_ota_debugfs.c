@@ -238,7 +238,7 @@ out:
 
 static void eip_ota_crypto_test2(void)
 {
-	struct ota_crypto_skcipher ota_skcipher;
+	struct ota_crypto_connection conn;
 	struct crypto_skcipher *tfm;
 	int ret;
 #ifdef SNOW3G_TEST1
@@ -343,8 +343,8 @@ static void eip_ota_crypto_test2(void)
 		eip_ota_crypto_print = false;
 		return;
 	}
-	ota_skcipher.tfm = tfm;
-	memset(ota_skcipher.key, 0, OTA_KEY_LENGTH);
+	conn.skcipher_tfm = tfm;
+	memset(conn.key, 0, OTA_KEY_LENGTH);
 
 	ivsize = crypto_skcipher_ivsize(tfm);
 	pr_info("iv size %d\n", ivsize);
@@ -360,7 +360,7 @@ static void eip_ota_crypto_test2(void)
 	sg_init_one(&src, srcbuf, len);
 	sg_init_one(&dst, dstbuf, len);
 
-	ret = eip_ota_crypto_cipher(&ota_skcipher, key, &src, &dst, blen, count,
+	ret = eip_ota_crypto_cipher(&conn, key, &src, &dst, blen, count,
 		direction, bearer);
 	if (ret) {
 		pr_info("eip_ota_crypto_cipher failed ret %d\n", ret);
@@ -396,7 +396,7 @@ out:
 static void eip_ota_crypto_test3(void)
 {
 	int ret = 0;
-	struct ota_crypto_ahash ota_ahash;
+	struct ota_crypto_connection conn;
 	struct crypto_ahash *tfm;
 	unsigned int digestsize;
 	char *driver = snow_f9_driver;
@@ -454,8 +454,8 @@ static void eip_ota_crypto_test3(void)
 	eip_ota_crypto_print = true;
 
 	tfm = crypto_alloc_ahash(driver, 0, 0);
-	ota_ahash.tfm = tfm;
-	memset(ota_ahash.key, 0, OTA_KEY_LENGTH);
+	conn.ahash_tfm = tfm;
+	memset(conn.key, 0, OTA_KEY_LENGTH);
 	if (IS_ERR(tfm)) {
 		pr_err("alg: cipher: Failed to load transform for %s %ld\n",
 				driver, PTR_ERR(tfm));
@@ -475,7 +475,7 @@ static void eip_ota_crypto_test3(void)
 	memset(result, 0, sizeof(result));
 
 	ret = eip_ota_crypto_integrity(
-		&ota_ahash, key, &src, result, blen, count, direction, fresh);
+		&conn, key, &src, result, blen, count, direction, fresh);
 	if (ret)
 		pr_err("eip_ota_crypto_integrity failed, ret %d\n", ret);
 	if (memcmp(result, digest, digestsize)) {
@@ -497,7 +497,7 @@ out:
 static void eip_ota_crypto_test4(void)
 {
 	struct crypto_skcipher *tfm;
-	struct ota_crypto_skcipher ota_skcipher;
+	struct ota_crypto_connection conn;
 	int ret;
 #ifdef ZUC_EEA3_TEST1
 	char key[OTA_KEY_LENGTH] =  {
@@ -691,8 +691,8 @@ static void eip_ota_crypto_test4(void)
 		eip_ota_crypto_print = false;
 		return;
 	}
-	ota_skcipher.tfm = tfm;
-	memset(ota_skcipher.key, 0, OTA_KEY_LENGTH);
+	conn.skcipher_tfm = tfm;
+	memset(conn.key, 0, OTA_KEY_LENGTH);
 
 	ivsize = crypto_skcipher_ivsize(tfm);
 	pr_info("iv size %d\n", ivsize);
@@ -709,7 +709,7 @@ static void eip_ota_crypto_test4(void)
 	sg_init_one(&src, srcbuf, len);
 	sg_init_one(&dst, dstbuf, len);
 
-	ret = eip_ota_crypto_cipher(&ota_skcipher, key, &src, &dst, blen, count,
+	ret = eip_ota_crypto_cipher(&conn, key, &src, &dst, blen, count,
 		direction, bearer);
 	if (ret) {
 		pr_err("eip_ota_crypto_cipher failed ret %d\n", ret);
@@ -744,7 +744,7 @@ out:
 static void eip_ota_crypto_test5(void)
 {
 	int ret = 0;
-	struct ota_crypto_ahash ota_ahash;
+	struct ota_crypto_connection conn;
 	struct crypto_ahash *tfm;
 	unsigned int digestsize;
 
@@ -931,8 +931,8 @@ static void eip_ota_crypto_test5(void)
 		return;
 
 	}
-	ota_ahash.tfm = tfm;
-	memset(ota_ahash.key, 0, OTA_KEY_LENGTH);
+	conn.ahash_tfm = tfm;
+	memset(conn.key, 0, OTA_KEY_LENGTH);
 	digestsize = crypto_ahash_digestsize(tfm);
 	pr_info("digest size %d\n", digestsize);
 
@@ -945,7 +945,7 @@ static void eip_ota_crypto_test5(void)
 	sg_init_one(&src, srcbuf, psize);
 	memset(result, 0, sizeof(result));
 	ret = eip_ota_crypto_integrity(
-		&ota_ahash, key, &src, result, blen, count, direction, bearer);
+		&conn, key, &src, result, blen, count, direction, bearer);
 	if (ret)
 		pr_err("eip_ota_crypto_integrity failed, ret %d\n", ret);
 	if (memcmp(result, digest, digestsize)) {

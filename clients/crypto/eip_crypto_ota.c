@@ -21,8 +21,8 @@
 #include <linux/of.h>
 #include <linux/crypto.h>
 #include <linux/device.h>
-#include <linux/platform_device.h>
 #include <linux/cdev.h>
+#include <linux/atomic.h>
 #include <soc/qcom/socinfo.h>
 #include <crypto/sha.h>
 #include <crypto/hash.h>
@@ -30,14 +30,10 @@
 #include <crypto/algapi.h>
 #include <crypto/internal/hash.h>
 #include <crypto/internal/skcipher.h>
-
-
 #include <crypto/aead.h>
-#include <crypto/hash.h>
 #include <crypto/skcipher.h>
 #include <linux/err.h>
 #include <linux/fips.h>
-#include <linux/module.h>
 #include <linux/once.h>
 #include <linux/random.h>
 #include <linux/scatterlist.h>
@@ -47,39 +43,33 @@
 #include <crypto/drbg.h>
 #include <crypto/akcipher.h>
 #include <crypto/kpp.h>
-#include <crypto/acompress.h>
-#include <crypto/internal/simd.h>
-#include <crypto/aead.h>
-#include <crypto/hash.h>
-#include <crypto/skcipher.h>
 #include <linux/err.h>
 #include <linux/fips.h>
-#include <linux/module.h>
 #include <linux/once.h>
 #include <linux/random.h>
 #include <linux/scatterlist.h>
-#include <linux/slab.h>
 #include <linux/string.h>
-#include <crypto/rng.h>
-#include <crypto/drbg.h>
-#include <crypto/akcipher.h>
-#include <crypto/kpp.h>
 #include <crypto/acompress.h>
 #include <crypto/internal/simd.h>
 
-#include <crypto/algapi.h>
 #include <linux/completion.h>
 #include <linux/mm.h>
 #include <linux/highmem.h>
 #include <linux/interrupt.h>
-#include <linux/init.h>
 #include <linux/list.h>
-#include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/notifier.h>
 #include <linux/rwsem.h>
 #include <linux/slab.h>
+
+#ifdef CONFIG_PREEMPT_RT
+ #include <linux/spinlock_types.h>
+#else
+ #include <linux/rwlock_types.h>
+#endif
+
 #include <linux/qcota.h>
+
 #include "eip_crypto.h"
 
 static struct eip_crypto eip_ota_crypto;
@@ -88,6 +78,8 @@ char *snow_f8_driver = "eip-snow3g-f8";
 char *zuc_eea3_driver = "eip-zuc-eea3";
 char *snow_f9_driver = "eip-snow3g-f9";
 char *zuc_eia3_driver = "eip-zuc-eia3";
+
+#define QCOTA_SIG_CONN 0xdeadc0ff
 
 #define QCOTA_DEV  "qcota0"
 struct ota_dev_control {
@@ -103,9 +95,9 @@ static struct ota_dev_control qcota_dev = {
 };
 
 struct ota_control {
+	struct list_head conn_head;
 	struct ota_dev_control *pdev;
-	struct ota_crypto_ahash *ahtfm[QCE_OTA_ALGO_LAST];
-	struct ota_crypto_skcipher *sktfm[QCE_OTA_ALGO_LAST];
+	rwlock_t conn_lock;
 };
 static long qcota_ioctl(struct file *file,
 			unsigned int cmd, unsigned long arg);
@@ -143,54 +135,64 @@ static int qcota_open(struct inode *inode, struct file *file)
 		return -ENOENT;
 	pfile->pdev = podev;
 	file->private_data = pfile;
+	INIT_LIST_HEAD(&pfile->conn_head);
+	rwlock_init(&pfile->conn_lock);
 	return 0;
 }
+
+#define OTA_CONN_RELEASE_SLEEP_MS 1
 
 static int qcota_release(struct inode *inode, struct file *file)
 {
 	struct ota_dev_control *podev;
 	struct ota_control *pfile;
 	int ret = 0;
-	enum qce_ota_algo_enum alg;
-	struct ota_crypto_skcipher *ota_skcipher;
-	struct ota_crypto_ahash *ota_ahash;
+	struct ota_crypto_connection *pconn;
 
 	pfile = file->private_data;
 	if (!pfile)
 		return  -ENOENT;
-
-	alg = QCE_OTA_ALGO_SNOW3G;
-	ota_skcipher = pfile->sktfm[alg];
-	if (ota_skcipher) {
-		crypto_free_skcipher(ota_skcipher->tfm);
-		kfree(ota_skcipher);
-		pfile->sktfm[alg] = NULL;
-	}
-
-	ota_ahash = pfile->ahtfm[alg];
-	if (ota_ahash) {
-		crypto_free_ahash(ota_ahash->tfm);
-		kfree(ota_ahash);
-		pfile->ahtfm[alg] = NULL;
-	}
-
-	alg = QCE_OTA_ALGO_ZUC;
-	if (pfile->sktfm[alg]) {
-		crypto_free_skcipher(pfile->sktfm[alg]->tfm);
-		kfree(pfile->sktfm[alg]);
-		pfile->sktfm[alg] = NULL;
-	}
-	if (pfile->ahtfm[alg]) {
-		crypto_free_ahash(pfile->ahtfm[alg]->tfm);
-		kfree(pfile->ahtfm[alg]);
-		pfile->ahtfm[alg] = NULL;
-	}
-
 	podev = pfile->pdev;
 	if (podev != NULL && podev->magic != OTA_MAGIC) {
 		pr_err("%s: invalid handle %pK\n", __func__, podev);
 		ret =  -ENOENT;
 	}
+
+	write_lock_bh(&pfile->conn_lock);
+	for (; !list_empty(&pfile->conn_head);) {
+		unsigned int usage;
+
+		pconn = list_first_entry(&pfile->conn_head,
+				struct ota_crypto_connection, node);
+		pconn->active = 0;
+		smp_mb(); /* make it visible to all CPU */
+
+		usage = atomic_read(&pconn->usage_count);
+
+		list_del(&pconn->node);
+		write_unlock_bh(&pfile->conn_lock);
+
+		if (usage) {
+			msleep(OTA_CONN_RELEASE_SLEEP_MS);
+
+			usage = atomic_read(&pconn->usage_count);
+
+			if (usage) {
+				pr_err("can not release conn after %d ms, usage %d\n",
+					OTA_CONN_RELEASE_SLEEP_MS, usage);
+				goto next;
+			}
+		}
+		if (pconn->ahash_tfm)
+			crypto_free_ahash(pconn->ahash_tfm);
+		else if (pconn->skcipher_tfm)
+			crypto_free_skcipher(pconn->skcipher_tfm);
+		kfree(pconn);
+next:
+		write_lock_bh(&pfile->conn_lock);
+	}
+	write_unlock_bh(&pfile->conn_lock);
+
 	file->private_data = NULL;
 	kfree(pfile);
 	return ret;
@@ -206,11 +208,11 @@ static int qcota_ioctl_f8_req(struct file *file, unsigned int cmd,
 	uint8_t *k_buf = NULL;
 	uint8_t *k_buf_dst = NULL;
 	int ret = 0;
-	struct ota_crypto_skcipher *ota_skcipher = NULL;
 	char remain_byte;
 	char bitmask;
 	int i;
 	struct scatterlist src, dst;
+	struct ota_crypto_connection *conn_id;
 
 	pfile = file->private_data;
 	if (!pfile)
@@ -218,17 +220,18 @@ static int qcota_ioctl_f8_req(struct file *file, unsigned int cmd,
 	if (copy_from_user(&req, (void __user *)arg,
 				sizeof(struct qce_f8_req)))
 		return -EFAULT;
+	conn_id = req.conn_id;
+
+	if (!conn_id || !virt_addr_valid(conn_id) ||
+		conn_id->signature != QCOTA_SIG_CONN ||
+		!conn_id->skcipher_tfm || !conn_id->active)
+		return -ENOENT;
 	total = req.data_len;
 	user_src = req.data_in;
 	user_dst = req.data_out;
 
 	if (!total || !user_src || !user_dst)
 		return 0;
-	if (req.algorithm == QCE_OTA_ALGO_SNOW3G ||
-				req.algorithm == QCE_OTA_ALGO_ZUC)
-		ota_skcipher =  pfile->sktfm[req.algorithm];
-	if (!ota_skcipher)
-		return -EINVAL;
 	k_buf = kmalloc(total, GFP_KERNEL);
 	if (k_buf == NULL) {
 		ret =  -ENOMEM;
@@ -244,10 +247,13 @@ static int qcota_ioctl_f8_req(struct file *file, unsigned int cmd,
 		ret =  -EFAULT;
 		goto out;
 	}
+
+	atomic_inc(&conn_id->usage_count);
+
 	sg_init_one(&src, k_buf, total);
 	sg_init_one(&dst, k_buf_dst, total);
 	ret = eip_ota_crypto_cipher(
-			ota_skcipher,
+			conn_id,
 			req.ckey,
 			&src,
 			&dst,
@@ -256,6 +262,8 @@ static int qcota_ioctl_f8_req(struct file *file, unsigned int cmd,
 			req.count_c,
 			req.direction,
 			req.bearer);
+	atomic_dec(&conn_id->usage_count);
+
 	if (req.last_bits) {
 		remain_byte = k_buf_dst[total - 1];
 		bitmask = 0;
@@ -276,7 +284,6 @@ static int qcota_ioctl_f9_req(struct file *file, unsigned int cmd,
 {
 	struct ota_control *pfile;
 	struct qce_f9_req req;
-	struct ota_crypto_ahash *ota_ahash = NULL;
 	struct scatterlist src;
 	unsigned int msize;
 	uint8_t *user_src;
@@ -284,6 +291,7 @@ static int qcota_ioctl_f9_req(struct file *file, unsigned int cmd,
 	uint8_t *k_buf = NULL;
 	u8 result[OTA_MAC_SIZE + 16];
 	int ret;
+	struct ota_crypto_connection *conn_id;
 
 	pfile = file->private_data;
 	if (!pfile)
@@ -295,18 +303,18 @@ static int qcota_ioctl_f9_req(struct file *file, unsigned int cmd,
 		return -EFAULT;
 	msize = req.msize;
 	user_src = req.message;
+	conn_id = req.conn_id;
 	user_mac_i = ((char *)arg) +
 		offsetof(struct qce_f9_req, mac_i);
 
+	if (!conn_id || !virt_addr_valid(conn_id) ||
+		conn_id->signature != QCOTA_SIG_CONN ||
+			!conn_id->ahash_tfm || !conn_id->active)
+		return -ENOENT;
 	if (!msize)
 		return -EINVAL;
 	if (!user_src)
 		return -EFAULT;
-	if (req.algorithm == QCE_OTA_ALGO_SNOW3G ||
-			req.algorithm == QCE_OTA_ALGO_ZUC)
-		ota_ahash =  pfile->ahtfm[req.algorithm];
-	if (!ota_ahash)
-		return -EINVAL;
 	k_buf = kmalloc(msize, GFP_KERNEL);
 	if (k_buf == NULL)
 		return -ENOMEM;
@@ -316,8 +324,11 @@ static int qcota_ioctl_f9_req(struct file *file, unsigned int cmd,
 		goto out;
 	}
 	sg_init_one(&src, k_buf, msize);
+
+	atomic_inc(&conn_id->usage_count);
+
 	ret = eip_ota_crypto_integrity(
-			ota_ahash,
+			conn_id,
 			req.ikey,
 			&src,
 			result,
@@ -326,6 +337,9 @@ static int qcota_ioctl_f9_req(struct file *file, unsigned int cmd,
 			req.count_i,
 			req.direction,
 			req.fresh_bearer);
+
+	atomic_dec(&conn_id->usage_count);
+
 	if (!ret && copy_to_user(user_mac_i, result, OTA_MAC_SIZE))
 		ret = -EFAULT;
 out:
@@ -336,82 +350,140 @@ out:
 static int qcota_ioctl_connection(struct file *file, unsigned int cmd,
 					unsigned long arg)
 {
-	enum qce_ota_algo_enum alg;
 	struct ota_control *pfile;
-	struct ota_crypto_ahash *ahtfm;
 	char *driver;
+	struct ota_crypto_connection *p;
+	int ret = 0;
+	void **pconn_id;
+	void *close_conn_id;
+	bool found = false;
+	enum qce_ota_algo_enum alg;
+	struct qce_ota_open_conn_req req;
 
 	pfile = file->private_data;
 	if (!pfile)
 		return -ENOENT;
-
-	if (copy_from_user(&alg, (void __user *)arg,
-				sizeof(enum qce_ota_algo_enum)))
-		return -EFAULT;
-
-	if (alg == QCE_OTA_ALGO_SNOW3G) {
-		if (cmd == QCOTA_OPEN_EEA)
-			driver = snow_f8_driver;
-		else if (cmd == QCOTA_OPEN_EIA)
-			driver = snow_f9_driver;
-	} else if (alg == QCE_OTA_ALGO_ZUC) {
-		if (cmd == QCOTA_OPEN_EEA)
-			driver = zuc_eea3_driver;
-		else if (cmd == QCOTA_OPEN_EIA)
-			driver = zuc_eia3_driver;
-	} else
-		return -ENOTSUPP;
-
 	switch (cmd) {
 	case QCOTA_OPEN_EEA:
-		if (pfile->sktfm[alg])
-			return -EBUSY;
-		pfile->sktfm[alg] = kzalloc(sizeof(struct ota_crypto_skcipher),
-						GFP_KERNEL);
-		if (!pfile->sktfm[alg])
-			return -ENOMEM;
-		pfile->sktfm[alg]->tfm = crypto_alloc_skcipher(driver, 0, 0);
-		if (IS_ERR(pfile->sktfm[alg])) {
-			kfree(pfile->sktfm[alg]);
-			pfile->sktfm[alg] = NULL;
-			return -ENODEV;
-		}
-		return 0;
-
 	case QCOTA_OPEN_EIA:
-		if (pfile->ahtfm[alg])
-			return -EBUSY;
-		pfile->ahtfm[alg] = kzalloc(sizeof(struct ota_crypto_ahash),
-						GFP_KERNEL);
-		pfile->ahtfm[alg]->tfm = crypto_alloc_ahash(driver, 0, 0);
-		if (IS_ERR(pfile->ahtfm[alg])) {
-			kfree(pfile->sktfm[alg]);
-			pfile->sktfm[alg] = NULL;
+
+		if (copy_from_user(&req, (void __user *)arg,
+				sizeof(struct qce_ota_open_conn_req)))
+			return -EFAULT;
+		pconn_id = (void **) ((char *)arg +
+			offsetof(struct  qce_ota_open_conn_req, conn_id));
+		alg = req.alg;
+		if (cmd == QCOTA_OPEN_EEA && alg == QCE_OTA_ALGO_SNOW3G)
+			driver = snow_f8_driver;
+		else if (cmd == QCOTA_OPEN_EEA && alg == QCE_OTA_ALGO_ZUC)
+			driver = zuc_eea3_driver;
+		else if (cmd == QCOTA_OPEN_EIA && alg == QCE_OTA_ALGO_SNOW3G)
+			driver = snow_f9_driver;
+		else if (cmd == QCOTA_OPEN_EIA && alg == QCE_OTA_ALGO_ZUC)
+			driver = zuc_eia3_driver;
+		else
 			return -ENODEV;
+
+		p = kzalloc(sizeof(struct ota_crypto_connection), GFP_KERNEL);
+		if (!p)
+			return -ENOMEM;
+		if (cmd == QCOTA_OPEN_EEA) {
+			p->skcipher_tfm = crypto_alloc_skcipher(driver, 0, 0);
+			if (IS_ERR(p->skcipher_tfm)) {
+				ret = -ENODEV;
+				kfree(p);
+			}
+		} else {
+			p->ahash_tfm = crypto_alloc_ahash(driver, 0, 0);
+			if (IS_ERR(p->ahash_tfm)) {
+				ret = -ENODEV;
+				kfree(p);
+				goto out;
+			}
 		}
-		return 0;
+		if (copy_to_user(pconn_id, &p, sizeof(void *))) {
+			if (cmd == QCOTA_OPEN_EEA)
+				crypto_free_skcipher(p->skcipher_tfm);
+			else
+				crypto_free_ahash(p->ahash_tfm);
+			ret = -EFAULT;
+			kfree(p);
+			goto out;
+		}
 
-	case QCOTA_CLOSE_EEA:
-		if (!pfile->sktfm[alg])
-			return -ENOENT;
-		crypto_free_skcipher(pfile->sktfm[alg]->tfm);
-		kfree(pfile->sktfm[alg]);
-		pfile->sktfm[alg] = NULL;
-		return 0;
+		p->signature = QCOTA_SIG_CONN;
+		p->active =  1;
+		atomic_set(&p->usage_count, 0);
 
-	case QCOTA_CLOSE_EIA:
-		ahtfm = pfile->ahtfm[alg];
-		if (!ahtfm)
+		smp_mb(); /* make it visible to all CPU */
+
+		write_lock_bh(&pfile->conn_lock);
+		list_add(&p->node, &pfile->conn_head);
+		write_unlock_bh(&pfile->conn_lock);
+
+		ret = 0;
+		break;
+
+	case QCOTA_CLOSE_OTA_CONN:
+
+		if (copy_from_user(&close_conn_id, (void __user *)arg,
+				sizeof(void *)))
+			return -EFAULT;
+
+		if (!close_conn_id || !virt_addr_valid(close_conn_id) ||
+			((struct ota_crypto_connection *)
+				close_conn_id)->signature != QCOTA_SIG_CONN)
 			return -ENOENT;
-		crypto_free_ahash(pfile->ahtfm[alg]->tfm);
-		kfree(pfile->ahtfm[alg]);
-		pfile->ahtfm[alg] = NULL;
-		return 0;
+
+		write_lock_bh(&pfile->conn_lock);
+		list_for_each_entry(p, &pfile->conn_head, node) {
+			if (p == (struct ota_crypto_connection *)
+							close_conn_id) {
+				found = true;
+				break;
+			};
+		};
+		if (found) {
+			unsigned int usage;
+
+			p->active = 0;
+			smp_mb(); /* make it visible to all CPU */
+			list_del(&p->node);
+			write_unlock_bh(&pfile->conn_lock);
+
+			usage = atomic_read(&p->usage_count);
+
+			if (usage) {
+				msleep(OTA_CONN_RELEASE_SLEEP_MS);
+
+				usage = atomic_read(&p->usage_count);
+
+				if (usage) {
+					pr_err("can not release "
+						"conn after %d ms,"
+						" usage %d\n",
+						OTA_CONN_RELEASE_SLEEP_MS,
+						usage);
+					return -EBUSY;
+				}
+			}
+			if (p->ahash_tfm)
+				crypto_free_ahash(p->ahash_tfm);
+			else if (p->skcipher_tfm)
+				crypto_free_skcipher(p->skcipher_tfm);
+			kfree(p);
+			ret =  0;
+		} else {
+			write_unlock_bh(&pfile->conn_lock);
+			ret =  -ENOENT;
+		}
+		break;
 
 	default:
-		return -ENOTSUPP;
+		ret =  -ENOTSUPP;
 	}
-	return 0;
+out:
+	return ret;
 }
 
 static long qcota_ioctl(struct file *file,
@@ -431,8 +503,7 @@ static long qcota_ioctl(struct file *file,
 		break;
 	case QCOTA_OPEN_EEA:
 	case QCOTA_OPEN_EIA:
-	case QCOTA_CLOSE_EEA:
-	case QCOTA_CLOSE_EIA:
+	case QCOTA_CLOSE_OTA_CONN:
 		ret = qcota_ioctl_connection(file, cmd, arg);
 		break;
 	default:
@@ -499,7 +570,7 @@ static int qcota_remove(void)
 }
 
 int eip_ota_crypto_integrity(
-	struct ota_crypto_ahash *ota_crypto_ahash,
+	struct ota_crypto_connection *conn,
 	char *key,
 	struct scatterlist *src,
 	u8 *hash_result,
@@ -508,7 +579,7 @@ int eip_ota_crypto_integrity(
 	unsigned char direction,
 	unsigned int fresh_bearer)
 {
-	struct crypto_ahash *tfm = ota_crypto_ahash->tfm;
+	struct crypto_ahash *tfm = conn->ahash_tfm;
 	struct ahash_request *req = NULL;
 	DECLARE_CRYPTO_WAIT(wait);
 	const u32 req_flags = CRYPTO_TFM_REQ_MAY_BACKLOG |
@@ -518,7 +589,6 @@ int eip_ota_crypto_integrity(
 	char *driver;
 	bool snow3g;
 	struct eip_crypto_ahash_req_ctx *rctx;
-
 
 	driver = (char *)crypto_tfm_alg_driver_name(
 			crypto_ahash_tfm(tfm));
@@ -534,13 +604,13 @@ int eip_ota_crypto_integrity(
 		ret = -ENOMEM;
 		goto out;
 	}
-	if (memcmp(key, ota_crypto_ahash->key, OTA_KEY_LENGTH))
+	if (memcmp(key, conn->key, OTA_KEY_LENGTH))
 		ret = crypto_ahash_setkey(tfm, key, OTA_KEY_LENGTH);
 	if (ret) {
 		pr_err("ahash: %s setkey failed. err %d\n", driver, ret);
 		goto out;
 	}
-	memcpy(ota_crypto_ahash->key, key, OTA_KEY_LENGTH);
+	memcpy(conn->key, key, OTA_KEY_LENGTH);
 
 	ahash_request_set_callback(req, req_flags, crypto_req_done,
 					&wait);
@@ -568,7 +638,7 @@ out:
 }
 
 int eip_ota_crypto_cipher(
-	struct ota_crypto_skcipher *ota_skcipher,
+	struct ota_crypto_connection *conn,
 	char *key,
 	struct scatterlist *src,
 	struct scatterlist *dst,
@@ -577,7 +647,7 @@ int eip_ota_crypto_cipher(
 	unsigned char direction,
 	unsigned char bearer)
 {
-	struct crypto_skcipher *tfm = ota_skcipher->tfm;
+	struct crypto_skcipher *tfm = conn->skcipher_tfm;
 	struct skcipher_request *req = NULL;
 	DECLARE_CRYPTO_WAIT(wait);
 	int ret = 0;
@@ -600,13 +670,13 @@ int eip_ota_crypto_cipher(
 		ret = -ENOMEM;
 		goto out;
 	}
-	if (memcmp(key, ota_skcipher->key, OTA_KEY_LENGTH))
+	if (memcmp(key, conn->key, OTA_KEY_LENGTH))
 		ret =  crypto_skcipher_setkey(tfm, key, OTA_KEY_LENGTH);
 	if (ret) {
 		pr_err("ahash: %s setkey failed. err %d\n", driver, ret);
 		goto out;
 	}
-	memcpy(ota_skcipher->key, key, OTA_KEY_LENGTH);
+	memcpy(conn->key, key, OTA_KEY_LENGTH);
 
 	skcipher_request_set_callback(req, req_flags, crypto_req_done, &wait);
 
