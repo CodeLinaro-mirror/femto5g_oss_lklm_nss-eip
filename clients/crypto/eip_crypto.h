@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -21,6 +21,7 @@
 #include <linux/debugfs.h>
 
 #include <eip.h>
+#include <linux/qcota.h>
 
 #define EIP_CRYPTO_STATS_STR_LEN 20U
 #define EIP_CRYPTO_STATS_MAX 16U
@@ -108,6 +109,7 @@ struct eip_crypto {
 	struct completion complete;	/* Completion object for entire cipher. */
 	struct dentry *root;		/* Debugfs entry per cipher. */
 	struct eip_crypto_ota_stats ota_stats;	/* OTA Statistics */
+	enum qce_ota_mode_enum ota_mode;	/* OTA mode - sync/async */
 };
 
 extern int eip_crypto_aead_init(struct device_node *node);
@@ -184,23 +186,30 @@ extern void ahash_ota_request_set_crypt(
 
 extern int eip_ota_crypto_integrity(
 	struct ota_crypto_connection *ota_conn,
+	unsigned long req_id,
 	char *key,
 	struct scatterlist *src,
 	u8 *hash_result,
 	unsigned int blen,
 	unsigned int count,
 	unsigned char direction,
-	unsigned int fresh_bearer);
+	unsigned int fresh_bearer,
+	enum qce_ota_mode_enum ota_mode,
+	void *priv_data);
 
 extern int eip_ota_crypto_cipher(
 	struct ota_crypto_connection *ota_conn,
+	unsigned long req_id,
 	char *key,
 	struct scatterlist *src,
 	struct scatterlist *dst,
 	unsigned int blen,
 	unsigned int count,
 	unsigned char direction,
-	unsigned char bearer);
+	unsigned char bearer,
+	enum qce_ota_mode_enum ota_mode,
+	void *priv_data);
+
 extern int eip_crypto_ota_init_debugfs(struct eip_crypto *p);
 extern void eip_crypto_ota_exit_debugfs(struct eip_crypto *p);
 void eip_hex_dump(unsigned char *buf, unsigned int len);

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2023-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -360,8 +360,8 @@ static void eip_ota_crypto_test2(void)
 	sg_init_one(&src, srcbuf, len);
 	sg_init_one(&dst, dstbuf, len);
 
-	ret = eip_ota_crypto_cipher(&conn, key, &src, &dst, blen, count,
-		direction, bearer);
+	ret = eip_ota_crypto_cipher(&conn, 0, key, &src, &dst, blen, count,
+		direction, bearer, QCE_OTA_MODE_SYNC, NULL);
 	if (ret) {
 		pr_info("eip_ota_crypto_cipher failed ret %d\n", ret);
 		goto out;
@@ -475,7 +475,8 @@ static void eip_ota_crypto_test3(void)
 	memset(result, 0, sizeof(result));
 
 	ret = eip_ota_crypto_integrity(
-		&conn, key, &src, result, blen, count, direction, fresh);
+		&conn, 0, key, &src, result, blen, count, direction, fresh,
+		QCE_OTA_MODE_SYNC, NULL);
 	if (ret)
 		pr_err("eip_ota_crypto_integrity failed, ret %d\n", ret);
 	if (memcmp(result, digest, digestsize)) {
@@ -709,8 +710,8 @@ static void eip_ota_crypto_test4(void)
 	sg_init_one(&src, srcbuf, len);
 	sg_init_one(&dst, dstbuf, len);
 
-	ret = eip_ota_crypto_cipher(&conn, key, &src, &dst, blen, count,
-		direction, bearer);
+	ret = eip_ota_crypto_cipher(&conn, 0, key, &src, &dst, blen, count,
+		direction, bearer, QCE_OTA_MODE_SYNC, NULL);
 	if (ret) {
 		pr_err("eip_ota_crypto_cipher failed ret %d\n", ret);
 		goto out;
@@ -945,7 +946,8 @@ static void eip_ota_crypto_test5(void)
 	sg_init_one(&src, srcbuf, psize);
 	memset(result, 0, sizeof(result));
 	ret = eip_ota_crypto_integrity(
-		&conn, key, &src, result, blen, count, direction, bearer);
+		&conn, 0, key, &src, result, blen, count, direction, bearer,
+		QCE_OTA_MODE_SYNC, NULL);
 	if (ret)
 		pr_err("eip_ota_crypto_integrity failed, ret %d\n", ret);
 	if (memcmp(result, digest, digestsize)) {
@@ -1136,6 +1138,9 @@ static int debugfs_ota_crypto_get_stats(struct seq_file *s, void *unused)
 
 	peip_ota_crypto = (struct eip_crypto *)s->private;
 
+	seq_printf(s, "OTA mode:              %s\n",
+			(peip_ota_crypto->ota_mode == QCE_OTA_MODE_SYNC) ?
+			"SYNC" : "ASYNC");
 	seq_printf(s, "F8 requests:           %llu\n",
 			peip_ota_crypto->ota_stats.f8_req);
 	seq_printf(s, "F8 requests Err:       %llu\n",
