@@ -1134,6 +1134,8 @@ DEFINE_DEBUGFS_OPS(debugfs_ota_crypto, NULL, debugfs_ota_crypto_test);
 
 static int debugfs_ota_crypto_get_stats(struct seq_file *s, void *unused)
 {
+	int index, count;
+	unsigned long long avg_latency = 0;
 	struct eip_crypto *peip_ota_crypto;
 
 	peip_ota_crypto = (struct eip_crypto *)s->private;
@@ -1157,6 +1159,17 @@ static int debugfs_ota_crypto_get_stats(struct seq_file *s, void *unused)
 			peip_ota_crypto->ota_stats.eia3_req);
 	seq_printf(s, "ZUC EIA3 requests Err: %llu\n",
 			peip_ota_crypto->ota_stats.eia3_req_err);
+	for (index = 0; index < OTA_MAX_QUEUE_SIZE; index++) {
+		if (peip_ota_crypto->avg_ota_execution_time[index] != 0) {
+			avg_latency += peip_ota_crypto->avg_ota_execution_time[index];
+			count++;
+		}
+	}
+	if (count)
+		seq_printf(s, "Avg HW latency for OTA algorithms: %llu\n",
+			(avg_latency / count));
+	memset(&peip_ota_crypto->avg_ota_execution_time, 0,
+		sizeof(peip_ota_crypto->avg_ota_execution_time));
 	return 0;
 }
 

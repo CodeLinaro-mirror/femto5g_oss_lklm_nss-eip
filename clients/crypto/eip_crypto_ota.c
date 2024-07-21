@@ -121,6 +121,7 @@ struct ota_async_callback_context {
 	unsigned int current_prod_idx;
 	unsigned char bits_in_last_bytes;
 	enum qce_ota_algo_enum algo;
+	unsigned long long exec_start_time;
 	/* The ota private context */
 	struct ota_crypto_priv *private_data;
 	struct crypto_wait *wait;
@@ -151,7 +152,8 @@ static struct device *class_dev;
 	callback_context.algo = snow3g ? QCE_OTA_ALGO_SNOW3G : QCE_OTA_ALGO_ZUC; \
 	callback_context.private_data = priv_data; \
 	callback_context.current_prod_idx = curr; \
-	callback_context.wait = &wait;
+	callback_context.wait = &wait; \
+	callback_context.exec_start_time = ktime_get();
 
 #define EIP_OTA_FILL_ASYNC_CIPHER_CONTEXT(callback_context, snow3g, \
 		priv_data, curr, wait) \
@@ -159,11 +161,18 @@ static struct device *class_dev;
 	callback_context.algo = snow3g ? QCE_OTA_ALGO_SNOW3G : QCE_OTA_ALGO_ZUC; \
 	callback_context.private_data = priv_data; \
 	callback_context.current_prod_idx = curr; \
-	callback_context.wait = &wait;
+	callback_context.wait = &wait; \
+	callback_context.exec_start_time = ktime_get();
 
 static struct ota_dev_control *qcota_control(void)
 {
 	return &qcota_dev;
+}
+
+static void qcota_async_update_hw_latency(
+	unsigned long long start_time, int index)
+{
+	eip_ota_crypto.avg_ota_execution_time[index] = ktime_get() - start_time;
 }
 
 static void qcota_async_update_err_stats(enum qce_ota_algo_enum algo,
@@ -221,6 +230,9 @@ void async_crypto_req_done(struct crypto_async_request *req, int err)
 		goto update_stat;
 	}
 
+	if (c_context->exec_start_time)
+		qcota_async_update_hw_latency(c_context->exec_start_time, curr);
+
 	if ((pres_queue_handle->res_queue[curr].req_type == QCE_OTA_TYPE_CIPHERING)
 			&& c_context->bits_in_last_bytes) {
 		remain_byte = pres_queue_handle->res_queue[curr].data[data_len - 1];
@@ -236,7 +248,8 @@ void async_crypto_req_done(struct crypto_async_request *req, int err)
 	pres_queue_handle->res_queue[curr].req_status = err;
 	atomic_set((atomic_t *)&pres_queue_handle->res_queue[curr].req_served, 1);
 
-	if (pres_queue_handle->res_queue[curr].req_served) {
+	if (atomic_read((atomic_t *)
+			&pres_queue_handle->res_queue[curr].req_served)) {
 		/* Wake up poll */
 		atomic_set(&priv_data->res_queue_updated, 1);
 		wake_up(&priv_data->poll_waitqueue);

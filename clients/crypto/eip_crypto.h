@@ -110,6 +110,8 @@ struct eip_crypto {
 	struct dentry *root;		/* Debugfs entry per cipher. */
 	struct eip_crypto_ota_stats ota_stats;	/* OTA Statistics */
 	enum qce_ota_mode_enum ota_mode;	/* OTA mode - sync/async */
+	/* Absolute execution time of hw ota algorithms */
+	unsigned long long avg_ota_execution_time[OTA_MAX_QUEUE_SIZE];
 };
 
 extern int eip_crypto_aead_init(struct device_node *node);
