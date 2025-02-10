@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -93,18 +93,57 @@ static const struct eip_svc_entry skcipher_algo_list[] = {
 		.ctrl_words_0 = EIP_HW_CTX_WITH_KEY,
 		.ctrl_words_1 = EIP_HW_CTX_CIPHER_MODE_ECB,
 	},
+	{
+		.name = "eip-snow3g-f8",
+		.auth_block_len = 0,
+		.auth_state_len = 0,
+		.auth_digest_len = 0,
+		.auth_tk_fill = NULL,
+		.enc_tk_fill = &eip_tk_ota_efill,
+		.dec_tk_fill = &eip_tk_ota_efill,
+		.tr_init = &eip_tr_skcipher_init,
+		.ctrl_words_0 = EIP_HW_CTX_WITH_KEY | EIP_HW_CTX_ALGO_SNOW3G_F8,
+		.ctrl_words_1 = EIP_HW_CTX_CIPHER_MODE_OTA,
+	},
+	{
+		.name = "eip-zuc-eea3",
+		.auth_block_len = 0,
+		.auth_state_len = 0,
+		.auth_digest_len = 0,
+		.auth_tk_fill = NULL,
+		.enc_tk_fill = &eip_tk_ota_efill,
+		.dec_tk_fill = &eip_tk_ota_efill,
+		.tr_init = &eip_tr_skcipher_init,
+		.ctrl_words_0 = EIP_HW_CTX_WITH_KEY | EIP_HW_CTX_ALGO_ZUC_EEA,
+		.ctrl_words_1 = EIP_HW_CTX_CIPHER_MODE_OTA,
+	},
+	{
+		.name = "eip-aes-128-ctr",
+		.auth_block_len = 0,
+		.auth_state_len = 0,
+		.auth_digest_len = 0,
+		.auth_tk_fill = NULL,
+		.enc_tk_fill = &eip_tk_ota_aes_enc,
+		.dec_tk_fill = &eip_tk_ota_aes_dec,
+		.tr_init = &eip_tr_skcipher_init,
+		.ctrl_words_0 = EIP_HW_CTX_WITH_KEY | EIP_HW_CTX_ALGO_AES128,
+		.ctrl_words_1 = EIP_HW_CTX_CIPHER_MODE_CTR,
+	},
 };
 
 /*
  * eip_tr_skcipher_init()
  *	Initialize the transform record for Crypto SKCIPHER.
  */
-bool eip_tr_skcipher_init(struct eip_tr *tr, struct eip_tr_info *info, const struct eip_svc_entry *algo)
+bool eip_tr_skcipher_init(struct eip_tr *tr, struct eip_tr_info *info,
+	const struct eip_svc_entry *algo)
 {
 	struct eip_tr_info_crypto *crypto = &info->crypto;
 	struct eip_tr_base *base = &info->base;
 	uint32_t *tr_words = tr->hw_words;
 	uint8_t ctx_sz;
+	uint32_t keyword;
+	int i;
 
 	/*
 	 * We use small record for skcipher.
@@ -137,8 +176,10 @@ bool eip_tr_skcipher_init(struct eip_tr *tr, struct eip_tr_info *info, const str
 	/*
 	 * Fill cipher key.
 	 */
+	keyword = base->cipher.key_len /  sizeof(uint32_t);
 	memcpy(tr_words, base->cipher.key_data, base->cipher.key_len);
-	tr_words += (base->cipher.key_len /  sizeof(uint32_t));
+
+	tr_words += keyword;
 
 	/*
 	 * Fill control words.
@@ -147,35 +188,61 @@ bool eip_tr_skcipher_init(struct eip_tr *tr, struct eip_tr_info *info, const str
 	tr->ctrl_words[1] = algo->ctrl_words_1;
 	ctx_sz = tr_words - tr->hw_words - EIP_HW_MAX_CTRL;
 
+	EIP_CRYPTO_DRV_LOG("keylen %d ctx_sz %d ,commnad word ",
+			base->cipher.key_len, ctx_sz);
+	for (i = 0; i < ctx_sz; i++)
+		EIP_CRYPTO_DRV_LOG(
+			" 0x%08x\n", tr->hw_words[i + EIP_HW_MAX_CTRL]);
+
+	/* ota crypto algo judge by type */
+	switch (algo->ctrl_words_0 & EIP_HW_CTX_ALGO_MASK) {
+	case EIP_HW_CTX_ALGO_SNOW3G_F8:
+		tr->ctrl_words[0] |= (EIP_HW_CTX_ALGO_SNOW3G_F8 |
+				EIP_TR_CTRL_CONTEXT_WORDS(ctx_sz));
+		goto flush;
+	case EIP_HW_CTX_ALGO_ZUC_EEA:
+		tr->ctrl_words[0] |= (EIP_HW_CTX_ALGO_ZUC_EEA |
+				EIP_TR_CTRL_CONTEXT_WORDS(ctx_sz));
+		goto flush;
+	}
+
 	switch(base->cipher.key_len) {
 	case AES_KEYSIZE_128:
-		tr->ctrl_words[0] |= (EIP_HW_CTX_ALGO_AES128 | EIP_TR_CTRL_CONTEXT_WORDS(ctx_sz));
+		tr->ctrl_words[0] |= (EIP_HW_CTX_ALGO_AES128 |
+				EIP_TR_CTRL_CONTEXT_WORDS(ctx_sz));
 		break;
 	case AES_KEYSIZE_192:
 		/*
-		 * As keylen is same for AES192 and 3DES we need to handle 3DES case differently.
+		 * As keylen is same for AES192 and 3DES we need to handle
+		 * 3DES case differently.
 		 */
-		if (!strncmp(base->alg_name, "eip-des3_ede-cbc", strlen("eip-des3_ede-cbc"))) {
-			tr->ctrl_words[0] |= (EIP_HW_CTX_ALGO_3DES | EIP_TR_CTRL_CONTEXT_WORDS(ctx_sz));
+		if (!strncmp(base->alg_name, "eip-des3_ede-cbc",
+						strlen("eip-des3_ede-cbc"))) {
+			tr->ctrl_words[0] |= (EIP_HW_CTX_ALGO_3DES |
+				EIP_TR_CTRL_CONTEXT_WORDS(ctx_sz));
 			break;
 		}
 
-		tr->ctrl_words[0] |= (EIP_HW_CTX_ALGO_AES192 | EIP_TR_CTRL_CONTEXT_WORDS(ctx_sz));
+		tr->ctrl_words[0] |= (EIP_HW_CTX_ALGO_AES192 |
+				EIP_TR_CTRL_CONTEXT_WORDS(ctx_sz));
 		break;
 	case AES_KEYSIZE_256:
-		tr->ctrl_words[0] |= (EIP_HW_CTX_ALGO_AES256 | EIP_TR_CTRL_CONTEXT_WORDS(ctx_sz));
+		tr->ctrl_words[0] |= (EIP_HW_CTX_ALGO_AES256 |
+				EIP_TR_CTRL_CONTEXT_WORDS(ctx_sz));
 		break;
 	default:
-		pr_err("%px: Invalid cipher key_len(%u)\n", tr, base->cipher.key_len);
+		pr_err("%px: Invalid cipher key_len(%u)\n", tr,
+				base->cipher.key_len);
 		return false;
 	}
-
+flush:
 	/*
 	 * Flush record memory.
 	 * Driver must not make any update in transform records words after this.
 	 * EIP197 will do ipad/opad update.
 	 */
-	dmac_clean_range(tr->hw_words, tr->hw_words+ EIP_HW_CTX_SIZE_SMALL_BYTES);
+	dmac_clean_range(tr->hw_words, tr->hw_words +
+				EIP_HW_CTX_SIZE_SMALL_BYTES);
 
 	return true;
 }
@@ -202,7 +269,8 @@ size_t eip_tr_skcipher_get_svc_len(void)
  * eip_tr_skcipher_done()
  *	Hardware callback API for encryption.
  */
-static void eip_tr_skcipher_enc_done(struct eip_tr *tr, struct eip_hw_desc *hw, struct eip_sw_desc *sw)
+static void eip_tr_skcipher_enc_done(struct eip_tr *tr, struct eip_hw_desc *hw,
+	struct eip_sw_desc *sw)
 {
 	eip_req_t eip_req = sw->req;
 	struct eip_ctx *ctx = tr->ctx;
@@ -230,7 +298,8 @@ static void eip_tr_skcipher_enc_done(struct eip_tr *tr, struct eip_hw_desc *hw, 
 * eip_tr_skcipher_enc_err()
 *	Hardware callback API for error in encryption.
 */
-static void eip_tr_skcipher_enc_err(struct eip_tr *tr, struct eip_hw_desc *hw, struct eip_sw_desc *sw, uint16_t cle_err, uint16_t tr_err)
+static void eip_tr_skcipher_enc_err(struct eip_tr *tr, struct eip_hw_desc *hw,
+	struct eip_sw_desc *sw, uint16_t cle_err, uint16_t tr_err)
 {
 	eip_req_t eip_req = sw->req;
 	struct eip_ctx *ctx = tr->ctx;
@@ -264,7 +333,8 @@ static void eip_tr_skcipher_enc_err(struct eip_tr *tr, struct eip_hw_desc *hw, s
 * eip_tr_skcipher_done()
 *	Hardware callback API for decryption.
 */
-static void eip_tr_skcipher_dec_done(struct eip_tr *tr, struct eip_hw_desc *hw, struct eip_sw_desc *sw)
+static void eip_tr_skcipher_dec_done(struct eip_tr *tr, struct eip_hw_desc *hw,
+	struct eip_sw_desc *sw)
 {
 	eip_req_t eip_req = sw->req;
 	struct eip_ctx *ctx = tr->ctx;
@@ -292,7 +362,8 @@ static void eip_tr_skcipher_dec_done(struct eip_tr *tr, struct eip_hw_desc *hw, 
 * eip_tr_skcipher_dec_err()
 *	Hardware callback API for error in decryption.
 */
-static void eip_tr_skcipher_dec_err(struct eip_tr *tr, struct eip_hw_desc *hw, struct eip_sw_desc *sw, uint16_t cle_err, uint16_t tr_err)
+static void eip_tr_skcipher_dec_err(struct eip_tr *tr, struct eip_hw_desc *hw,
+	struct eip_sw_desc *sw, uint16_t cle_err, uint16_t tr_err)
 {
 	eip_req_t eip_req = sw->req;
 	struct eip_ctx *ctx = tr->ctx;
@@ -444,6 +515,7 @@ int eip_tr_skcipher_dec(struct eip_tr *tr, struct skcipher_request *req)
 	sw->tk_hdr = tk_hdr;
 	sw->tk_addr = virt_to_phys(tk);
 	sw->tr_addr_type = tr->tr_addr_type;
+	EIP_CRYPTO_DRV_LOG("tr addr type 0x%x\n", sw->tr_addr_type);
 	sw->tk_words = tk_words;
 	sw->hw_svc = EIP_HW_CMD_HWSERVICE_LAC;
 	sw->req = req;

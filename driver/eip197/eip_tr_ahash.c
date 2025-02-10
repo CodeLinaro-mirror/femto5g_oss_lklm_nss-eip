@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -34,10 +34,13 @@
 #include <crypto/aes.h>
 
 #include "eip_priv.h"
-
+#include <crypto/b128ops.h>
 /*
  * Function prototypes.
  */
+bool eip_ota_crypto_print;
+EXPORT_SYMBOL(eip_ota_crypto_print);
+
 bool eip_tr_ahash_init(struct eip_tr *tr, struct eip_tr_info *info, const struct eip_svc_entry *algo);
 
 /*
@@ -136,7 +139,8 @@ static const struct eip_svc_entry ahash_algo_list[] = {
 		.auth_state_len = EIP_HW_PAD_KEYSZ_MD5,
 		.auth_digest_len = MD5_DIGEST_SIZE,
 		.tr_init = &eip_tr_ahash_init,
-		.ctrl_words_0 = EIP_HW_CTX_ALGO_MD5 | EIP_HW_CTX_AUTH_MODE_HMAC |
+		.ctrl_words_0 = EIP_HW_CTX_ALGO_MD5 |
+			EIP_HW_CTX_AUTH_MODE_HMAC |
 			EIP_HW_CTX_SIZE_8WORDS,
 		.ctrl_words_1 = 0x0,
 	},
@@ -149,7 +153,8 @@ static const struct eip_svc_entry ahash_algo_list[] = {
 		.auth_state_len = EIP_HW_PAD_KEYSZ_SHA1,
 		.auth_digest_len = SHA1_DIGEST_SIZE,
 		.tr_init = &eip_tr_ahash_init,
-		.ctrl_words_0 = EIP_HW_CTX_ALGO_SHA1 | EIP_HW_CTX_AUTH_MODE_HMAC |
+		.ctrl_words_0 = EIP_HW_CTX_ALGO_SHA1 |
+			EIP_HW_CTX_AUTH_MODE_HMAC |
 			EIP_HW_CTX_SIZE_10WORDS,
 		.ctrl_words_1 = 0x0,
 	},
@@ -162,7 +167,8 @@ static const struct eip_svc_entry ahash_algo_list[] = {
 		.auth_state_len = EIP_HW_PAD_KEYSZ_SHA224,
 		.auth_digest_len = SHA224_DIGEST_SIZE,
 		.tr_init = &eip_tr_ahash_init,
-		.ctrl_words_0 = EIP_HW_CTX_ALGO_SHA224 | EIP_HW_CTX_AUTH_MODE_HMAC |
+		.ctrl_words_0 = EIP_HW_CTX_ALGO_SHA224 |
+			EIP_HW_CTX_AUTH_MODE_HMAC |
 			EIP_HW_CTX_SIZE_16WORDS,
 		.ctrl_words_1 = 0x0,
 	},
@@ -175,7 +181,8 @@ static const struct eip_svc_entry ahash_algo_list[] = {
 		.auth_state_len = EIP_HW_PAD_KEYSZ_SHA256,
 		.auth_digest_len = SHA256_DIGEST_SIZE,
 		.tr_init = &eip_tr_ahash_init,
-		.ctrl_words_0 = EIP_HW_CTX_ALGO_SHA256 | EIP_HW_CTX_AUTH_MODE_HMAC |
+		.ctrl_words_0 = EIP_HW_CTX_ALGO_SHA256 |
+			EIP_HW_CTX_AUTH_MODE_HMAC |
 			EIP_HW_CTX_SIZE_16WORDS,
 		.ctrl_words_1 = 0x0,
 	},
@@ -188,7 +195,8 @@ static const struct eip_svc_entry ahash_algo_list[] = {
 		.auth_state_len = EIP_HW_PAD_KEYSZ_SHA384,
 		.auth_digest_len = SHA384_DIGEST_SIZE,
 		.tr_init = &eip_tr_ahash_init,
-		.ctrl_words_0 = EIP_HW_CTX_ALGO_SHA384 | EIP_HW_CTX_AUTH_MODE_HMAC |
+		.ctrl_words_0 = EIP_HW_CTX_ALGO_SHA384 |
+			EIP_HW_CTX_AUTH_MODE_HMAC |
 			EIP_HW_CTX_SIZE_32WORDS,
 		.ctrl_words_1 = 0x0,
 	},
@@ -201,8 +209,54 @@ static const struct eip_svc_entry ahash_algo_list[] = {
 		.auth_state_len = EIP_HW_PAD_KEYSZ_SHA512,
 		.auth_digest_len = SHA512_DIGEST_SIZE,
 		.tr_init = &eip_tr_ahash_init,
-		.ctrl_words_0 = EIP_HW_CTX_ALGO_SHA512 | EIP_HW_CTX_AUTH_MODE_HMAC |
+		.ctrl_words_0 = EIP_HW_CTX_ALGO_SHA512 |
+			EIP_HW_CTX_AUTH_MODE_HMAC |
 			EIP_HW_CTX_SIZE_32WORDS,
+		.ctrl_words_1 = 0x0,
+	},
+	{
+		.name = "eip-zuc-eia3",
+		.enc_tk_fill = NULL,
+		.dec_tk_fill = NULL,
+		.auth_tk_fill = &eip_tk_auth_ota,
+		.auth_block_len = 1,
+		.auth_state_len = 0,
+		.auth_digest_len = OTA_MAC_LENGTH,
+		.tr_init = &eip_tr_ahash_init,
+		.ctrl_words_0 = EIP_HW_CTX_ALGO_ZUC_EIA |
+			EIP_HW_CTRL_TOP_OUTBOUND_HASH |
+			EIP_HW_CTX_AUTH_MODE_OTA |
+			EIP_HW_CTX_SIZE_4WORDS,
+		.ctrl_words_1 = 0x0,
+	},
+	{
+		.name = "eip-snow3g-f9",
+		.enc_tk_fill = NULL,
+		.dec_tk_fill = NULL,
+		.auth_tk_fill = &eip_tk_auth_ota,
+		.auth_block_len = 1,
+		.auth_state_len = 0,
+		.auth_digest_len = OTA_MAC_LENGTH,
+		.tr_init = &eip_tr_ahash_init,
+		.ctrl_words_0 = EIP_HW_CTX_ALGO_SNOW3G_F9|
+			EIP_HW_CTRL_TOP_OUTBOUND_HASH |
+			EIP_HW_CTX_AUTH_MODE_OTA |
+			EIP_HW_CTX_SIZE_4WORDS,
+		.ctrl_words_1 = 0x0,
+	},
+	{
+		.name = "eip-aes-128-cmac",
+		.enc_tk_fill = NULL,
+		.dec_tk_fill = NULL,
+		.auth_tk_fill = &eip_tk_auth_ota_aes_cmac,
+		.auth_block_len = AES_BLOCK_SIZE,
+		.auth_state_len = 0,
+		.auth_digest_len = OTA_MAC_LENGTH,
+		.tr_init = &eip_tr_ahash_eia2_init,
+		.ctrl_words_0 = EIP_HW_CTX_ALGO_CMAC128|
+			EIP_HW_CTRL_TOP_OUTBOUND_HASH |
+			EIP_HW_CTX_AUTH_MODE_SPECIAL_AUTH|
+			EIP_HW_CTX_SIZE_12WORDS,
 		.ctrl_words_1 = 0x0,
 	},
 
@@ -214,7 +268,8 @@ static const struct eip_svc_entry ahash_algo_list[] = {
  *
  * TR should not be used after calling this function.
  */
-static inline void eip_tr_ahash_tx_complete(struct eip_tr *tr, struct eip_sw_desc *sw)
+static inline void eip_tr_ahash_tx_complete(struct eip_tr *tr,
+	struct eip_sw_desc *sw)
 {
 	struct eip_ctx *ctx = tr->ctx;
 
@@ -234,12 +289,15 @@ static inline void eip_tr_ahash_tx_complete(struct eip_tr *tr, struct eip_sw_des
  * eip_tr_ahash_digest_err()
  *	Error in Digest DMA operation.
  */
-static void eip_tr_ahash_digest_err(struct eip_tr *tr, struct eip_hw_desc *hw, struct eip_sw_desc *sw, uint16_t cle_err, uint16_t tr_err)
+static void eip_tr_ahash_digest_err(struct eip_tr *tr, struct eip_hw_desc *hw,
+	struct eip_sw_desc *sw, uint16_t cle_err, uint16_t tr_err)
 {
 	/*
-	 * Digest computation must not fail unless there is any programming error.
+	 * Digest computation must not fail unless there is any
+	 * programming error.
 	 */
-	pr_err("%px: Digest completed with cle_err(%u) tr_err(%u)\n", tr, cle_err, tr_err);
+	pr_err("%p: Digest completed with cle_err(%u) tr_err(%u)\n", tr,
+			cle_err, tr_err);
 	BUG_ON(1);
 }
 
@@ -247,7 +305,8 @@ static void eip_tr_ahash_digest_err(struct eip_tr *tr, struct eip_hw_desc *hw, s
  * eip_tr_ahash_digest_done()
  *	Finish Digest DMA operation.
  */
-static void eip_tr_ahash_digest_done(struct eip_tr *tr, struct eip_hw_desc *hw, struct eip_sw_desc *sw)
+static void eip_tr_ahash_digest_done(struct eip_tr *tr, struct eip_hw_desc *hw,
+	struct eip_sw_desc *sw)
 {
 	struct completion *completion = sw->req;
 
@@ -260,19 +319,69 @@ static void eip_tr_ahash_digest_done(struct eip_tr *tr, struct eip_hw_desc *hw, 
 	complete(completion);
 }
 
+static inline void be32_to_le32(void *data, int len)
+{
+	uint32_t *d = (uint32_t *)data;
+	int i;
+
+	for (i = 0; i < len/sizeof(uint32_t); i++) {
+		*d = (*d & 0xff000000) >> 24 |
+		     (*d & 0xff0000) >> 8 |
+		     (*d & 0xff00) << 8 |
+		     (*d & 0xff) << 24;
+		d++;
+	}
+}
+
+#define AES_128_CMAC_CONST_RB	0x87
+static inline u8 left_shift_1_128(u8 *in, u8 *out, int len)
+{
+	u8 carry = 0;
+	int i;
+
+	for (i = len - 1; i >= 0; i--) {
+		out[i] = in[i] << 1;
+		out[i] |= carry;
+		carry = (in[i] & 0x80) ? 1 : 0;
+	}
+
+	return carry;
+}
+
+static void gen_omac1_subkey(u8 *key, u8 *k1, u8 *k2, int key_len)
+{
+	u8 zero[16] = { 0 }, L[16], carry = 0;
+	struct crypto_aes_ctx c;
+
+	aes_expandkey(&c, key, key_len);
+	aes_encrypt(&c, L, zero);
+
+	carry = left_shift_1_128(L, k1, key_len);
+	if (carry)
+		k1[key_len - 1] ^= AES_128_CMAC_CONST_RB;
+
+	carry = left_shift_1_128(k1, k2, key_len);
+	if (carry)
+		k2[key_len - 1] ^= AES_128_CMAC_CONST_RB;
+}
+
 /*
- * eip_tr_ahash_init()
+ * eip_tr_ahash_eia2_init()
  *	Initialize the transform record for Crypto AHASH.
  */
-bool eip_tr_ahash_init(struct eip_tr *tr, struct eip_tr_info *info, const struct eip_svc_entry *algo)
+bool eip_tr_ahash_eia2_init(struct eip_tr *tr, struct eip_tr_info *info,
+	const struct eip_svc_entry *algo)
 {
 	struct eip_tr_info_crypto *crypto = &info->crypto;
 	struct eip_tr_base *base = &info->base;
 	uint32_t *tr_words = tr->hw_words;
-	uint32_t size;
+
+	EIP_CRYPTO_DRV_LOG("%s base cipher keylen=%d, auth kenlen=%d\n",
+		__func__, base->cipher.key_len, base->auth.key_len);
 
 	if (base->cipher.key_len) {
-		pr_err("%px: Cipher key length must be zero for ahash (%u)\n", tr, base->cipher.key_len);
+		pr_err("%p: Cipher key length must be zero for ahash (%u)\n",
+			tr, base->cipher.key_len);
 		return false;
 	}
 
@@ -281,6 +390,88 @@ bool eip_tr_ahash_init(struct eip_tr *tr, struct eip_tr_info *info, const struct
 	 */
 	tr->tr_addr_type = EIP_HW_CTX_TYPE_SMALL;
 	tr->tr_addr_type |= virt_to_phys(tr->hw_words);
+	EIP_CRYPTO_DRV_LOG("hw_words and add_type 0x%08x\n",  tr->tr_addr_type);
+	tr->digest_len = algo->auth_digest_len;
+	tr->ctrl_words[0] = algo->ctrl_words_0;
+	tr->ctrl_words[1] = algo->ctrl_words_1;
+
+	tr->crypto.enc.tk_fill = NULL;
+	tr->crypto.enc.cb = NULL;
+	tr->crypto.enc.err_cb = NULL;
+	tr->crypto.dec.tk_fill = NULL;
+	tr->crypto.dec.cb = NULL;
+	tr->crypto.dec.err_cb = NULL;
+	tr->crypto.auth.tk_fill = algo->auth_tk_fill;
+	tr->crypto.auth.cb = crypto->auth_cb;
+	tr->crypto.auth.err_cb = crypto->auth_err_cb;
+	tr->crypto.app_data = crypto->app_data;
+
+	/*
+	 * For crypto, Control words are in tokens.
+	 */
+	*tr_words++ = 0;
+	*tr_words++ = 0;
+
+	if (!strstr(base->alg_name, "eip-aes-128-cmac"))
+		return false;
+
+	/* generate sub keys */
+
+	{
+	u8 k1[16], k2[16], k[16];
+
+	memcpy(k, base->auth.key_data, base->auth.key_len);
+	gen_omac1_subkey(k, k1, k2, base->auth.key_len);
+	be32_to_le32(k1, base->auth.key_len);
+	be32_to_le32(k2, base->auth.key_len);
+	be32_to_le32(k, base->auth.key_len);
+
+
+	memcpy(tr_words, k1, base->auth.key_len);
+	tr_words += base->auth.key_len / sizeof(*tr_words);
+
+	memcpy(tr_words, k2, base->auth.key_len);
+	tr_words += base->auth.key_len / sizeof(*tr_words);
+
+	memcpy(tr_words, k, base->auth.key_len);
+	}
+
+	/*
+	 * Flush record memory.
+	 * Driver must not make any update in transform records words
+	 * after this. EIP197 will do ipad/opad update.
+	 */
+	dmac_clean_range(tr->hw_words,
+		tr->hw_words + EIP_HW_CTX_SIZE_SMALL_BYTES);
+	return true;
+}
+
+/*
+ * eip_tr_ahash_init()
+ *	Initialize the transform record for Crypto AHASH.
+ */
+bool eip_tr_ahash_init(struct eip_tr *tr, struct eip_tr_info *info,
+		const struct eip_svc_entry *algo)
+{
+	struct eip_tr_info_crypto *crypto = &info->crypto;
+	struct eip_tr_base *base = &info->base;
+	uint32_t *tr_words = tr->hw_words;
+	uint32_t size;
+
+
+	if (base->cipher.key_len) {
+		pr_err("%p: Cipher key length must be zero for ahash (%u)\n",
+			tr, base->cipher.key_len);
+		return false;
+	}
+
+
+	/*
+	 * We use small record for aead.
+	 */
+	tr->tr_addr_type = EIP_HW_CTX_TYPE_SMALL;
+	tr->tr_addr_type |= virt_to_phys(tr->hw_words);
+	EIP_CRYPTO_DRV_LOG("hw_words and add_type 0x%08x\n",  tr->tr_addr_type);
 	tr->digest_len = algo->auth_digest_len;
 	tr->ctrl_words[0] = algo->ctrl_words_0;
 	tr->ctrl_words[1] = algo->ctrl_words_1;
@@ -307,13 +498,21 @@ bool eip_tr_ahash_init(struct eip_tr *tr, struct eip_tr_info *info, const struct
 	/*
 	 * Non-keyed algorithm.
 	 */
-	if (!base->auth.key_len) {
+
+	if (!base->auth.key_len ||
+		(strstr(base->alg_name, "eip-zuc-eia3") ||
+			strstr(base->alg_name, "eip-snow3g-f9") ||
+			strstr(base->alg_name, "eip-aes-128-cmac"))) {
+		if (base->auth.key_len)
+			memcpy(tr_words, base->auth.key_data,
+					base->auth.key_len);
 		/*
 		 * Flush record memory.
-		 * Driver must not make any update in transform records words after this.
-		 * EIP197 will do ipad/opad update.
+		 * Driver must not make any update in transform records words
+		 * after this. EIP197 will do ipad/opad update.
 		 */
-		dmac_clean_range(tr->hw_words, tr->hw_words + EIP_HW_CTX_SIZE_SMALL_BYTES);
+		dmac_clean_range(tr->hw_words,
+			tr->hw_words + EIP_HW_CTX_SIZE_SMALL_BYTES);
 		return true;
 	}
 
@@ -326,16 +525,18 @@ bool eip_tr_ahash_init(struct eip_tr *tr, struct eip_tr_info *info, const struct
 
 	/*
 	 * Flush record memory.
-	 * Driver must not make any update in transform records words after this.
-	 * EIP197 will do ipad/opad update.
+	 * Driver must not make any update in transform records words
+	 * after this. EIP197 will do ipad/opad update.
 	 */
-	dmac_clean_range(tr->hw_words, tr->hw_words+ EIP_HW_CTX_SIZE_SMALL_BYTES);
+	dmac_clean_range(tr->hw_words,
+		tr->hw_words + EIP_HW_CTX_SIZE_SMALL_BYTES);
 
 	/*
 	 * HMAC Inner and Outer Digest Precalculation
 	 */
 	if (!eip_tr_ahash_key2digest(tr, info, algo)) {
-		pr_err("%px: Digest computation failed for algo(%s)\n", tr, algo->name);
+		pr_err("%p: Digest computation failed for algo(%s)\n", tr,
+			algo->name);
 		return false;
 	}
 
@@ -364,7 +565,8 @@ size_t eip_tr_ahash_get_svc_len(void)
  * eip_tr_ahash_digest()
  *	Generate the digest keys for hash.
  */
-bool eip_tr_ahash_key2digest(struct eip_tr *tr, struct eip_tr_info *info, const struct eip_svc_entry *algo)
+bool eip_tr_ahash_key2digest(struct eip_tr *tr, struct eip_tr_info *info,
+	const struct eip_svc_entry *algo)
 {
 	struct eip_tr_base *base = &info->base;
 	struct eip_ctx *ctx = tr->ctx;
@@ -384,8 +586,9 @@ bool eip_tr_ahash_key2digest(struct eip_tr *tr, struct eip_tr_info *info, const 
 	 * Sanity check.
 	 */
 	if (!tr->digest_len || !base->auth.key_len) {
-		pr_err("%px: Invalid hmac parameter, digest_len(%u) key len(%u)\n", tr,
-				tr->digest_len, base->auth.key_len);
+		pr_err("%p: Invalid hmac parameter\n"
+			"digest_len(%u) key len(%u)\n", tr,
+			tr->digest_len, base->auth.key_len);
 		return false;
 	}
 
@@ -432,7 +635,8 @@ bool eip_tr_ahash_key2digest(struct eip_tr *tr, struct eip_tr_info *info, const 
 	tk_words = eip_tk_digest(tk, tr, &sg, &tk_hdr, pad_offst, algo->auth_state_len / sizeof(uint32_t));
 
 	/*
-	 * Flush & invalidate token memory for device. We should not access token after this.
+	 * Flush & invalidate token memory for device.
+	 * We should not access token after this.
 	 */
 	dmac_clean_range(tk, tk + 1);
 
@@ -452,8 +656,9 @@ bool eip_tr_ahash_key2digest(struct eip_tr *tr, struct eip_tr_info *info, const 
 
 	/*
 	 * Schedule the transformation.
-	 * There is potential chance that DMA fails to schedule this request during peak
-	 * traffic. In that case we need to reschedule the digest calculation.
+	 * There is potential chance that DMA fails to schedule this request
+	 * during peak traffic. In that case we need to reschedule the
+	 * digest calculation.
 	 */
 	dma = &ctx->ep->la[smp_processor_id()];
 
@@ -488,7 +693,8 @@ fail_alloc_tk:
  * eip_tr_ahash_done()
  *	Hardware callback API for authentication.
  */
-static void eip_tr_ahash_done(struct eip_tr *tr, struct eip_hw_desc *hw, struct eip_sw_desc *sw)
+static void eip_tr_ahash_done(struct eip_tr *tr, struct eip_hw_desc *hw,
+	struct eip_sw_desc *sw)
 {
 	eip_req_t eip_req = sw->req;
 	struct eip_ctx *ctx = tr->ctx;
@@ -516,7 +722,8 @@ static void eip_tr_ahash_done(struct eip_tr *tr, struct eip_hw_desc *hw, struct 
  * eip_tr_ahash_err()
  *	Hardware callback API for error in authentication.
  */
-static void eip_tr_ahash_err(struct eip_tr *tr, struct eip_hw_desc *hw, struct eip_sw_desc *sw, uint16_t cle_err, uint16_t tr_err)
+static void eip_tr_ahash_err(struct eip_tr *tr, struct eip_hw_desc *hw,
+	struct eip_sw_desc *sw, uint16_t cle_err, uint16_t tr_err)
 {
 	eip_req_t eip_req = sw->req;
 	struct eip_ctx *ctx = tr->ctx;
@@ -550,7 +757,8 @@ static void eip_tr_ahash_err(struct eip_tr *tr, struct eip_hw_desc *hw, struct e
  * eip_tr_ahash_auth()
  *	Authentication API.
  */
-int eip_tr_ahash_auth(struct eip_tr *tr, struct ahash_request *req, struct scatterlist *res)
+int eip_tr_ahash_auth(struct eip_tr *tr, struct ahash_request *req,
+	struct scatterlist *res)
 {
 	struct eip_ctx *ctx = tr->ctx;
 	uint32_t tk_hdr = 0;
@@ -594,6 +802,7 @@ int eip_tr_ahash_auth(struct eip_tr *tr, struct ahash_request *req, struct scatt
 	sw->comp = &eip_tr_ahash_done;
 	sw->err_comp = &eip_tr_ahash_err;
 	sw->tk_hdr = tk_hdr;
+
 	sw->tk_addr = virt_to_phys(tk);
 	sw->tr_addr_type = tr->tr_addr_type;
 	sw->tk_words = tk_words;

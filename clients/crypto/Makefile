@@ -10,11 +10,13 @@ $(EIP_MOD_NAME)-objs += eip_crypto.o
 $(EIP_MOD_NAME)-objs += eip_crypto_aead.o
 $(EIP_MOD_NAME)-objs += eip_crypto_skcipher.o
 $(EIP_MOD_NAME)-objs += eip_crypto_ahash.o
+$(EIP_MOD_NAME)-objs += eip_crypto_ota.o
+$(EIP_MOD_NAME)-objs += eip_crypto_ota_debugfs.o
 
 EIP_CRYPTO_INCLUDE = -I$(obj)/../../driver/exports
 
 obj ?= .
 
 ccflags-y += $(EIP_CRYPTO_INCLUDE)
-ccflags-y += -Wall -Werror
+ccflags-y += -Wall
 

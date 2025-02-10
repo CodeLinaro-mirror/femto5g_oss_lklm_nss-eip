@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -82,6 +82,9 @@ static inline void eip_dma_tx_res(struct eip_dma *dma, struct eip_sw_desc *sw, s
 	res->frag[2] = virt_to_phys(frag->data);
 	res->frag[3] = 0;
 
+	EIP_CRYPTO_DRV_LOG("%s, result ring descriptor offset 0 0x%x, offset 2 0x%x.\n",
+				__func__, res->frag[0], res->frag[2]);
+
 	res->token[0] = res->token[1] = res->token[2] = res->token[3] = 0;
 	res->token[4] = res->token[5] = res->token[6] = res->token[7] = 0;
 	res->bypass[0] = res->bypass[1] = res->bypass[2] = res->bypass[3] = 0;
@@ -91,9 +94,11 @@ static inline void eip_dma_tx_res(struct eip_dma *dma, struct eip_sw_desc *sw, s
 
 /*
  * eip_dma_tx_cmd()
- *	Schedule single command for transformation. The function must be called with prempt disabled.
+ *	Schedule single command for transformation.
+ * The function must be called with prempt disabled.
  */
-static inline void eip_dma_tx_cmd(struct eip_dma *dma, struct eip_sw_desc *sw, struct eip_frag *frag)
+static inline void eip_dma_tx_cmd(struct eip_dma *dma, struct eip_sw_desc *sw,
+	struct eip_frag *frag)
 {
 	struct eip_hw_desc *cmd;
 
@@ -126,11 +131,31 @@ static inline void eip_dma_tx_cmd(struct eip_dma *dma, struct eip_sw_desc *sw, s
 		cmd->token[7] = 0;
 
 		*((struct eip_sw_desc **)&cmd->bypass) = sw;
+
+		EIP_CRYPTO_DRV_LOG("control word and type 0x%08x\n",
+			cmd->token[4]);
+		EIP_CRYPTO_DRV_LOG("control word\n"
+				"\t0x%08x 0x%08x 0x%08x 0x%08x 0x%08x 0x%08x\n",
+			sw->tr->hw_words[0],
+			sw->tr->hw_words[1],
+			sw->tr->hw_words[2],
+			sw->tr->hw_words[3],
+			sw->tr->hw_words[4],
+			sw->tr->hw_words[5]);
 	} else {
-		cmd->token[0] = cmd->token[1] = cmd->token[2] = cmd->token[3] = 0;
-		cmd->token[4] = cmd->token[5] = cmd->token[6] = cmd->token[7] = 0;
+		cmd->token[0] = cmd->token[1] =
+			cmd->token[2] = cmd->token[3] = 0;
+		cmd->token[4] = cmd->token[5] =
+			cmd->token[6] = cmd->token[7] = 0;
 		cmd->bypass[0] = cmd->bypass[1] = 0;
 	}
+	EIP_CRYPTO_DRV_LOG("%s, cmd ring descriptor\n"
+		"\t[0]=0x%08x [2]=0x%08x [4]=0x%08x\n"
+		"\t[6]=0x%08x [8]=0x%08x [10]=0x%08x\n",
+			__func__,
+			cmd->frag[0], cmd->frag[2],
+			cmd->token[0], cmd->token[2],
+			cmd->token[4], cmd->token[6]);
 
 	dmac_clean_range_no_dsb(cmd, cmd + 1);
 }
@@ -139,7 +164,8 @@ static inline void eip_dma_tx_cmd(struct eip_dma *dma, struct eip_sw_desc *sw, s
  * eip_dma_read_dma_stats()
  *	Read DMA statistics.
  */
-static ssize_t eip_dma_read_dma_stats(struct file *filep, char __user *ubuf, size_t count, loff_t *ppos)
+static ssize_t eip_dma_read_dma_stats(struct file *filep, char __user *ubuf,
+	size_t count, loff_t *ppos)
 {
 	struct eip_dma *dma = filep->private_data;
 	struct eip_dma_stats *stats = &dma->stats;
@@ -285,6 +311,7 @@ static int eip_dma_rx(struct eip_dma *dma, int budget)
 		cle_err = EIP_HW_RES_ERROR_CLE(res->token[1]);
 		err = cle_err || tr_err;
 		data_len = EIP_HW_RES_DATA_LEN(res->token[0]);
+		EIP_CRYPTO_DRV_LOG("%s datalen 0x%x\n", __func__, data_len);
 
 		/*
 		 * Update DMA Rx stats.

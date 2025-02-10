@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -99,7 +99,15 @@ static int eip_crypto_probe(struct platform_device *pdev)
 		return ret;
 	}
 
-	pr_info("%px: Crypto probe done.\n", pdev);
+	pr_info("Calling eip_crypto_ota_init.\n");
+	ret = eip_crypto_ota_init(np);
+	if (ret) {
+		eip_crypto_ahash_exit(np);
+		eip_crypto_skcipher_exit(np);
+		eip_crypto_aead_exit(np);
+		return ret;
+	}
+
 	return 0;
 }
 
@@ -119,6 +127,11 @@ static int eip_crypto_remove(struct platform_device *pdev)
 		pr_warn("%px: Invalid driver.\n", pdev);
 		return -EINVAL;
 	}
+
+	/*
+	 * De-initialize the crypto ota services.
+	 */
+	eip_crypto_ota_exit(np);
 
 	/*
 	 * De-initialize the crypto AHASH services.

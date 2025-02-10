@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -146,6 +146,7 @@ struct eip_tr_crypto {
 	struct eip_tr_ops enc;		/* Encode operation */
 	struct eip_tr_ops dec;		/* Decode operation */
 	struct eip_tr_ops auth;		/* Auth operation */
+	void *app_data;						/* Opaque to pass with callback */
 };
 
 /*
@@ -206,6 +207,8 @@ int eip_tr_genkey(struct eip_tr *tr, struct eip_tr_info *info, uint8_t *key, uin
 void eip_tr_get_stats(struct eip_tr *tr, struct eip_tr_stats *stats);
 void eip_tr_final(struct kref *kref);
 int eip_tr_classify_err(uint16_t cle_err, uint16_t tr_err);
+bool eip_tr_ahash_eia2_init(struct eip_tr *tr, struct eip_tr_info *info,
+		const struct eip_svc_entry *algo);
 
 /*
  * eip_tr_ref()

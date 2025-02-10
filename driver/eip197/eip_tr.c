@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -424,6 +424,8 @@ int eip_tr_classify_err(uint16_t cle_err, uint16_t tr_err)
 		return 0;
 	}
 
+	pr_warn("%s cle_err %d tr_err %d\n", __func__, cle_err, tr_err);
+
 	/*
 	 * Check for tr_err.
 	 */
@@ -491,12 +493,12 @@ int eip_tr_classify_err(uint16_t cle_err, uint16_t tr_err)
  */
 int eip_tr_genkey(struct eip_tr *tr, struct eip_tr_info *info, uint8_t *key, uint16_t len)
 {
-        struct crypto_sync_skcipher *sk_tfm = NULL;
-        struct eip_tr_base *base = &info->base;
-        struct skcipher_request *req = NULL;
-        uint8_t iv[AES_BLOCK_SIZE] = {0};
-        struct scatterlist sg[1];
-        int err = 0;
+	struct crypto_sync_skcipher *sk_tfm = NULL;
+	struct eip_tr_base *base = &info->base;
+	struct skcipher_request *req = NULL;
+	uint8_t iv[AES_BLOCK_SIZE] = {0};
+	struct scatterlist sg[1];
+	int err = 0;
 
 	/*
 	 * Validate if the key generation is supported
@@ -550,7 +552,7 @@ fail1:
 	kfree(req);
 fail2:
 	crypto_free_sync_skcipher(sk_tfm);
-        return err;
+	return err;
 }
 
 /*

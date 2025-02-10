@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -131,5 +131,10 @@ struct eip_pdev {
 extern struct eip_drv eip_drv_g;		/* Global Driver object */
 extern uint32_t eip_dma_rx_napi_weight;		/* Global dma rx napi budget */
 extern uint32_t eip_dma_tx_compl_napi_weight;	/* Global dma tx completion napi budget */
+extern bool eip_ota_crypto_print;
+#define EIP_CRYPTO_DRV_LOG(fmt, ...) do { \
+	if (eip_ota_crypto_print)\
+		pr_info(fmt, ##__VA_ARGS__);\
+} while (0)
 
 #endif /* __EIP_PRIV_H */

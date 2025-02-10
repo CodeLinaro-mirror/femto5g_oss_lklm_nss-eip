@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2025 Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -47,14 +47,16 @@ enum eip_tk_inst {
 	/*
 	 * Valid Bits[31:17]
 	 */
-	EIP_TK_INST_BYPASS = 0x01000000,		/* Bypass direction */
-	EIP_TK_INST_ENC = 0x05940000,			/* Encrypt */
-	EIP_TK_INST_PAD_ENC = 0x2D060000,		/* Pad before encryption */
-	EIP_TK_INST_DEC = 0x0D960000,			/* Decrypt */
-	EIP_TK_INST_DEC_CHK_PAD = 0xD0060000,		/* Verify pad after decrypt */
-	EIP_TK_INST_ENC_HMAC = 0x0F000000,		/* Encrypt then hash */
-	EIP_TK_INST_ENC_GCM = 0x0F000000,		/* Encrypt then hash */
-	EIP_TK_INST_NOPAD_ENC_HMAC = 0x2F020000,	/* Dont pad before encrypt/hash */
+	EIP_TK_INST_BYPASS = 0x01000000,	/* Bypass direction */
+	EIP_TK_INST_ENC = 0x05940000,		/* Encrypt */
+	EIP_TK_INST_ENC_ZERO_PAD = 0x05000000,	/* Encrypt, pad with zero */
+	EIP_TK_INST_PAD_ENC = 0x2D060000,	/* Pad before encryption */
+	EIP_TK_INST_DEC = 0x0D960000,		/* Decrypt */
+	EIP_TK_INST_DEC_CHK_PAD = 0xD0060000,	/* Verify pad after decrypt */
+	EIP_TK_INST_ENC_HMAC = 0x0F000000,	/* Encrypt then hash */
+	EIP_TK_INST_ENC_GCM = 0x0F000000,	/* Encrypt then hash */
+	EIP_TK_INST_NOPAD_ENC_HMAC = 0x2F020000,/* Dont pad before enc/hash */
+	EIP_TK_INST_ADD_DATA_FROM_TK = 0x22D80000,/* Add data from token */
 	EIP_TK_INST_HMAC_DEC = 0x0F020000,	/* Hash before decrypt */
 	EIP_TK_INST_HMAC_DEC_CHK = 0xD1070000,	/* Verify hash, pad after decrypt */
 	EIP_TK_INST_HMAC = 0x03000000,		/* Hash */
@@ -71,6 +73,9 @@ enum eip_tk_inst {
 	EIP_TK_INST_HMAC_ADD = 0x21E60000,	/* Insert generated hash */
 	EIP_TK_INST_HMAC_GET = 0x41E60000,	/* Retrieve hash */
 	EIP_TK_INST_HMAC_CHK = 0xD0070000,	/* Disable pad verification */
+	EIP_TK_INST_OTA_ENC = 0x0D060000,	/* OTA encrypt */
+	EIP_TK_INST_OTA_HASH = 0x02020000,	/* Hash only */
+	EIP_TX_INST_OTA_INS_CTX = 0x90D8A000,
 };
 
 /*
@@ -103,5 +108,15 @@ uint8_t eip_tk_encauth_gcm(struct eip_tk *tk, struct eip_tr *tr, eip_req_t eip_r
 uint8_t eip_tk_authdec_gcm(struct eip_tk *tk, struct eip_tr *tr, eip_req_t eip_req, uint32_t *tk_hdr);
 uint8_t eip_tk_encauth_gcm_rfc(struct eip_tk *tk, struct eip_tr *tr, eip_req_t eip_req, uint32_t *tk_hdr);
 uint8_t eip_tk_authdec_gcm_rfc(struct eip_tk *tk, struct eip_tr *tr, eip_req_t eip_req, uint32_t *tk_hdr);
-
+uint8_t eip_tk_auth_ota(struct eip_tk *tk, struct eip_tr *tr, eip_req_t req,
+				uint32_t *tk_hdr);
+uint8_t eip_tk_ota_efill(struct eip_tk *tk, struct eip_tr *tr, eip_req_t req,
+				uint32_t *tk_hdr);
+uint8_t eip_tk_authdec_gcm_rfc(struct eip_tk *tk, struct eip_tr *tr, eip_req_t req, uint32_t *tk_hdr);
+uint8_t eip_tk_auth_ota_aes_cmac(struct eip_tk *tk, struct eip_tr *tr,
+	eip_req_t req, uint32_t *tk_hdr);
+uint8_t eip_tk_ota_aes_enc(struct eip_tk *tk, struct eip_tr *tr,
+	eip_req_t eip_req, uint32_t *cmd_tk_hdr);
+uint8_t eip_tk_ota_aes_dec(struct eip_tk *tk, struct eip_tr *tr,
+	eip_req_t eip_req, uint32_t *cmd_tk_hdr);
 #endif /* __EIP_TK_H */

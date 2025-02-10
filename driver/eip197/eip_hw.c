@@ -905,6 +905,10 @@ int eip_hw_init(struct platform_device *pdev)
 
 
 	of_node_put(np);
+
+	pr_info("%s eip options %x eip version %x\n", __func__,
+			ioread32(base_addr + EIP_HW_PE_EIP96_OPTIONS),
+			ioread32(base_addr + EIP_HW_PE_EIP96_VERSION));
 	return 0;
 
 /*

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -20,12 +20,15 @@
 #include <linux/netdevice.h>
 #include <crypto/aead.h>
 #include <crypto/skcipher.h>
+//#include <crypto/sha.h>
 #include <crypto/hash.h>
 #include <soc/qcom/socinfo.h>
 #if (LINUX_VERSION_CODE > KERNEL_VERSION(6, 1, 0))
 #include <dt-bindings/arm/qcom,ids.h>
 #include <linux/soc/qcom/smem.h>
 #endif
+
+#define SHA512_DIGEST_SIZE      64
 
 #define EIP_TR_IPSEC_FLAG_TUNNEL   BIT(0)  /* set = Tunnel, clear = Transport */
 #define EIP_TR_IPSEC_FLAG_ENC      BIT(1)  /* set = Encapsulation, clear = Decapsulation */
@@ -38,6 +41,10 @@
 
 #define EIP_DTLS_TYPE_APP_DATA	0x17U	/* DTLS header type is Application data */
 #define EIP_DTLS_TYPE_CC_SPEC	0x20U	/* DTLS header type is change cipher spec */
+/* OTA key length in bytes */
+#define OTA_KEY_LENGTH 16
+/* OTA MAC length in bytes */
+#define OTA_MAC_LENGTH 4
 
 struct eip_ctx;	/* HW context per sevice */
 struct eip_tr;	/* Transform record per session */
@@ -243,6 +250,43 @@ struct eip_tr_algo_info {
 	uint16_t iv_len;	/* IV length for configured algo */
 	uint16_t blk_len;	/* Cipher block length for configured algo */
 	uint16_t hmac_len;	/* HMAC length for configured algo */
+};
+
+/*
+ * eip_crypto_ahash_req_ctx
+ *	Private context per ahash request.
+ */
+struct eip_crypto_ahash_req_ctx {
+	uint32_t buf_count; /* Buffer input count to limit 1 update per req */
+
+	uint32_t diglen; /* Digest length */
+
+	/* Update the result in final completion function */
+	unsigned long flags;
+
+	uint8_t digest[SHA512_DIGEST_SIZE]; /* Storage for resultant digest */
+	struct scatterlist res;	 /* Resultant scatterlist */
+	int    ahash_op_err;
+
+	/* the following for OTA */
+	bool wireless;
+	uint32_t count;
+	uint32_t direction;
+	uint32_t fresh_bearer;
+	uint32_t bits_last_byte;
+};
+
+/*
+ * eip_crypto_ahash_req_ctx
+ *	Private context per ahash request.
+ */
+struct eip_crypto_skcipher_req_ctx {
+	/* the following for OTA */
+	int    skcipher_op_err;
+	uint32_t count;
+	uint32_t direction;
+	uint32_t bearer;
+	uint32_t bits_last_byte;
 };
 
 /*
@@ -576,4 +620,5 @@ bool eip_ctx_algo_supported(struct eip_ctx *dma_ctx, const char *algo_name);
  */
 bool eip_is_inline_supported(void);
 
+struct dentry *eip_get_debugfs_dir(void);
 #endif /* __EIP_H */
