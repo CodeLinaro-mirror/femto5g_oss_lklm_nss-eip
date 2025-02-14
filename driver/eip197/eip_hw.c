@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2023, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2023, 2025, Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -27,6 +27,7 @@
 
 #include "eip_priv.h"
 
+extern int eip_crypto_kernel_support;
 /*
  * eip_hw_reset_status()
  *	returns true if reset is successful
@@ -679,11 +680,14 @@ void eip_hw_deinit(struct platform_device *pdev)
 	struct eip_pdev *ep = platform_get_drvdata(pdev);
 	int i;
 
-	/*
-	 * We just need to deinitialize DMA. Other HW register does not require any deinit.
-	 */
-	for (i = 0; i < NR_CPUS; i++) {
-		eip_dma_la_deinit(&ep->la[i]);
+	if (eip_crypto_kernel_support) {
+		/*
+		 * We just need to deinitialize DMA.
+		 * Other HW register does not require any deinit.
+		 */
+		for (i = 0; i < NR_CPUS; i++) {
+			eip_dma_la_deinit(&ep->la[i]);
+		}
 	}
 
 	if (!ep->redirect_en) {
@@ -765,52 +769,55 @@ int eip_hw_init(struct platform_device *pdev)
 	ep->inline_support = of_property_read_bool(np, "qcom,inline-enabled");
 	pr_info("%px: EIP inline_support: %s", pdev, ep->inline_support ? "yes" : "no");
 
-	/*
-	 * Initialize all lookaside DMA.
-	 */
-	for_each_available_child_of_node(np, child) {
-		struct eip_dma *dma;
-		uint8_t tx_cpu = 0;
-		uint8_t rx_cpu = 0;
+	if (eip_crypto_kernel_support) {
+		pr_info("%px: LA DMA legacy support is enabled\n", pdev);
+		/*
+		 * Initialize all lookaside DMA.
+		 */
+		for_each_available_child_of_node(np, child) {
+			struct eip_dma *dma;
+			uint8_t tx_cpu = 0;
+			uint8_t rx_cpu = 0;
 
-		status = of_property_match_string(child, "ring-name", "lookaside");
-		if (status < 0) {
-			continue;
-		}
+			status = of_property_match_string(child, "ring-name", "lookaside");
+			if (status < 0) {
+				continue;
+			}
 
-		status = of_property_read_u8(child, "tx_cpu", &tx_cpu);
-		if (status < 0) {
-			pr_err("%px: Failed to read tx_cpu\n", pdev);
-			goto fail_init;
-		}
+			status = of_property_read_u8(child, "tx_cpu", &tx_cpu);
+			if (status < 0) {
+				pr_err("%px: Failed to read tx_cpu\n", pdev);
+				goto fail_init;
+			}
 
-		if (tx_cpu >= NR_CPUS) {
-			pr_err("%px: Invalid tx_cpu number(%u)\n", pdev, tx_cpu);
-			goto fail_init;
-		}
+			if (tx_cpu >= NR_CPUS) {
+				pr_err("%px: Invalid tx_cpu number(%u)\n", pdev, tx_cpu);
+				goto fail_init;
+			}
 
-		status = of_property_read_u8(child, "rx_cpu", &rx_cpu);
-		if (status < 0) {
-			pr_err("%px: Failed to read rx_cpu\n", pdev);
-			goto fail_init;
-		}
+			status = of_property_read_u8(child, "rx_cpu", &rx_cpu);
+			if (status < 0) {
+				pr_err("%px: Failed to read rx_cpu\n", pdev);
+				goto fail_init;
+			}
 
-		if (rx_cpu >= NR_CPUS) {
-			pr_err("%px: Invalid rx_cpu number(%u)\n", pdev, rx_cpu);
-			goto fail_init;
-		}
+			if (rx_cpu >= NR_CPUS) {
+				pr_err("%px: Invalid rx_cpu number(%u)\n", pdev, rx_cpu);
+				goto fail_init;
+			}
 
-		status = of_property_read_u8(child, "ring-id", &ring_id);
-		if (status < 0) {
-			pr_err("%px: Failed to read ring_id\n", pdev);
-			goto fail_init;
-		}
+			status = of_property_read_u8(child, "ring-id", &ring_id);
+			if (status < 0) {
+				pr_err("%px: Failed to read ring_id\n", pdev);
+				goto fail_init;
+			}
 
-		dma = &ep->la[tx_cpu];
-		status = eip_dma_la_init(dma, pdev, tx_cpu, rx_cpu, ring_id, base_addr);
-		if (status < 0) {
-			pr_err("%px: LA DMA initialization failed for cpu(%u)\n", pdev, tx_cpu);
-			goto fail_init;
+			dma = &ep->la[tx_cpu];
+			status = eip_dma_la_init(dma, pdev, tx_cpu, rx_cpu, ring_id, base_addr);
+			if (status < 0) {
+				pr_err("%px: LA DMA initialization failed for cpu(%u)\n", pdev, tx_cpu);
+				goto fail_init;
+			}
 		}
 	}
 

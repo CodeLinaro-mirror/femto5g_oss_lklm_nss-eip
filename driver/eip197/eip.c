@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2024, Qualcomm Innovation Center, Inc. All rights reserved.
+ * Copyright (c) 2022-2025, Qualcomm Innovation Center, Inc. All rights reserved.
  *
  * Permission to use, copy, modify, and/or distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -39,6 +39,7 @@
 
 #include "eip_priv.h"
 
+int eip_crypto_kernel_support = 0; /* Global object to enable legacy support */
 struct eip_drv eip_drv_g;     /* Global Driver object */
 
 static const struct of_device_id eip_dev_dt_id[] = {
@@ -264,6 +265,10 @@ void __exit eip_exit_module(void)
 	platform_driver_unregister(&eip_device);
 	debugfs_remove_recursive(drv->dentry);
 }
+
+module_param(eip_crypto_kernel_support, int, S_IRUGO);
+MODULE_PARM_DESC(eip_crypto_kernel_support,
+	" EIP197 crypto kernel driver support");
 
 MODULE_LICENSE("Dual BSD/GPL");
 MODULE_DESCRIPTION("EIP197 driver");
