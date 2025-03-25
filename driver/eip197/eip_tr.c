@@ -28,6 +28,8 @@
 
 #include "eip_priv.h"
 
+extern int eip_crypto_kernel_support;
+
 /*
  * eip_tr_info_to_flow_tuple(info, &ftuple)
  *      Populate the flow_tuple
@@ -189,7 +191,14 @@ static void eip_tr_inval(struct work_struct *work)
 	 * There is potential chance that DMA fails to schedule this request during peak
 	 * traffic. In that case we need to reschedule the invalidation.
 	 */
-	dma = &ctx->ep->la[smp_processor_id()];
+	if (eip_crypto_kernel_support)
+		dma = &ctx->ep->la[smp_processor_id()];
+	else {
+		if (EIP_LA_DMA_PARTIAL_CONFIG_CPU < NR_CPUS)
+			dma = &ctx->ep->la[EIP_LA_DMA_PARTIAL_CONFIG_CPU];
+		else
+			dma = &ctx->ep->la[0];
+	}
 
 	if (eip_dma_tx_sg(dma, sw, &sg, &sg)) {
 		pr_warn("%px: DMA is busy for invalidation schedule\n", tr);

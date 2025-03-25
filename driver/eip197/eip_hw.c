@@ -28,6 +28,7 @@
 #include "eip_priv.h"
 
 extern int eip_crypto_kernel_support;
+
 /*
  * eip_hw_reset_status()
  *	returns true if reset is successful
@@ -689,6 +690,12 @@ void eip_hw_deinit(struct platform_device *pdev)
 			eip_dma_la_deinit(&ep->la[i]);
 		}
 	}
+	else {
+		if (EIP_LA_DMA_PARTIAL_CONFIG_CPU < NR_CPUS)
+			eip_dma_la_deinit(&ep->la[EIP_LA_DMA_PARTIAL_CONFIG_CPU]);
+		else
+			eip_dma_la_deinit(&ep->la[0]);
+	}
 
 	if (!ep->redirect_en) {
 		return;
@@ -716,6 +723,9 @@ int eip_hw_init(struct platform_device *pdev)
 	struct device_node *child = NULL;
 	uint32_t redirect_en = 0;
 	uint8_t ring_id = 0;
+	uint8_t tx_cpu = 0;
+	uint8_t rx_cpu = 0;
+	struct eip_dma *dma_p;
 	int status;
 
 	/*
@@ -776,8 +786,8 @@ int eip_hw_init(struct platform_device *pdev)
 		 */
 		for_each_available_child_of_node(np, child) {
 			struct eip_dma *dma;
-			uint8_t tx_cpu = 0;
-			uint8_t rx_cpu = 0;
+			tx_cpu = 0;
+			rx_cpu = 0;
 
 			status = of_property_match_string(child, "ring-name", "lookaside");
 			if (status < 0) {
@@ -815,9 +825,24 @@ int eip_hw_init(struct platform_device *pdev)
 			dma = &ep->la[tx_cpu];
 			status = eip_dma_la_init(dma, pdev, tx_cpu, rx_cpu, ring_id, base_addr);
 			if (status < 0) {
-				pr_err("%px: LA DMA initialization failed for cpu(%u)\n", pdev, tx_cpu);
+				pr_err("%px: LA DMA initialization failed for cpu(%u)\n",
+					pdev, tx_cpu);
 				goto fail_init;
 			}
+		}
+	} else {
+		pr_info("%px: LA DMA, enabling partial configuration\n", pdev);
+		if (EIP_LA_DMA_PARTIAL_CONFIG_CPU < NR_CPUS)
+			ring_id = tx_cpu = rx_cpu = EIP_LA_DMA_PARTIAL_CONFIG_CPU;
+		else
+			ring_id = tx_cpu = rx_cpu = 0;
+
+		dma_p = &ep->la[tx_cpu];
+		status = eip_dma_la_init(dma_p, pdev, tx_cpu, rx_cpu, ring_id, base_addr);
+		if (status < 0) {
+			pr_err("%px: LA DMA initialization failed for cpu(%u)\n",
+				pdev, tx_cpu);
+			goto fail_init;
 		}
 	}
 

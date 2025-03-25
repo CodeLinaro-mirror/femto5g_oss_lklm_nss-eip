@@ -35,6 +35,9 @@
 
 #include "eip_priv.h"
 #include <crypto/b128ops.h>
+
+extern int eip_crypto_kernel_support;
+
 /*
  * Function prototypes.
  */
@@ -660,7 +663,14 @@ bool eip_tr_ahash_key2digest(struct eip_tr *tr, struct eip_tr_info *info,
 	 * during peak traffic. In that case we need to reschedule the
 	 * digest calculation.
 	 */
-	dma = &ctx->ep->la[smp_processor_id()];
+	if (eip_crypto_kernel_support)
+		dma = &ctx->ep->la[smp_processor_id()];
+	else {
+		if (EIP_LA_DMA_PARTIAL_CONFIG_CPU < NR_CPUS)
+			dma = &ctx->ep->la[EIP_LA_DMA_PARTIAL_CONFIG_CPU];
+		else
+			dma = &ctx->ep->la[0];
+	}
 
 retry:
 	if (eip_dma_tx_sg(dma, sw, &sg, &sg)) {

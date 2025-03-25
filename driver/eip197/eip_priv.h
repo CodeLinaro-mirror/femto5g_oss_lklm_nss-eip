@@ -28,6 +28,9 @@
 #include "eip_tr_ipsec.h"
 #include "eip_flow.h"
 
+/* CPU number if LA DMA is not configured in legacy kernel driver mode */
+#define EIP_LA_DMA_PARTIAL_CONFIG_CPU 0
+
 #define EIP_MAX_STR_LEN 25U		/* Maximum string length */
 #define EIP_DEBUGFS_MAX_NAME 128U	/* Maximum string length for debugfs */
 
