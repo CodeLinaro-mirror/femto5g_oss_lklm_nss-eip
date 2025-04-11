@@ -407,7 +407,7 @@ bool eip_tr_ahash_eia2_init(struct eip_tr *tr, struct eip_tr_info *info,
 	tr->crypto.auth.tk_fill = algo->auth_tk_fill;
 	tr->crypto.auth.cb = crypto->auth_cb;
 	tr->crypto.auth.err_cb = crypto->auth_err_cb;
-	tr->crypto.app_data = crypto->app_data;
+	tr->crypto.auth.app_data = crypto->app_data;
 
 	/*
 	 * For crypto, Control words are in tokens.

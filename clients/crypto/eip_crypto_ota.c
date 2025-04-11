@@ -178,13 +178,22 @@ void async_crypto_req_done(struct crypto_async_request *req, int err)
 {
 	int i;
 	char remain_byte, bitmask;
-	struct ota_async_callback_context *c_context = req->data;
-	struct ota_crypto_priv *priv_data = c_context->private_data;
-	struct crypto_wait *wait = c_context->wait;
+	struct ota_async_callback_context *c_context;
+	struct ota_crypto_priv *priv_data;
+	struct crypto_wait *wait;
 	struct qce_res_queue_handle *pres_queue_handle;
 	unsigned int curr = 0, data_len;
 
-	if (unlikely(!c_context) || unlikely(!priv_data) || unlikely(!wait))
+	if (unlikely(!req))
+		return;
+
+	c_context = req->data;
+	if (unlikely(!c_context))
+		return;
+
+	priv_data = c_context->private_data;
+	wait = c_context->wait;
+	if (unlikely(!priv_data) || unlikely(!wait))
 		return;
 
 	if (err == -EINPROGRESS)
@@ -362,6 +371,7 @@ static int qcota_release(struct inode *inode, struct file *file)
 	pfile = file->private_data;
 	if (unlikely(!pfile))
 		return  -ENOENT;
+	priv_data = pfile->ota_priv_context;
 	podev = pfile->pdev;
 	if ((podev != NULL) && podev->magic != OTA_MAGIC) {
 		pr_err("%s: invalid handle %pK\n", __func__, podev);
@@ -501,17 +511,22 @@ static int qcota_ioctl_f8_req(struct file *file, unsigned int cmd,
 	if (OTA_MAX_DATA_LENGTH <= total)
 		return -EINVAL;
 
-	if (!total || !user_src || !user_dst)
-		return 0;
+	if ((pfile->ota_mode == QCE_OTA_MODE_SYNC) && !user_dst)
+		return -EINVAL;
+	if (!total || !user_src)
+		return -EINVAL;
 	k_buf = kmalloc(total, GFP_KERNEL);
 	if (k_buf == NULL) {
 		ret =  -ENOMEM;
 		goto out;
 	}
-	k_buf_dst = kmalloc(total, GFP_KERNEL);
-	if (k_buf_dst == NULL) {
-		ret =  -ENOMEM;
-		goto out;
+	if (pfile->ota_mode == QCE_OTA_MODE_SYNC) {
+		k_buf_dst = kmalloc(total, GFP_KERNEL);
+		if (k_buf_dst == NULL) {
+			ret =  -ENOMEM;
+			goto out;
+		}
+		sg_init_one(&dst, k_buf_dst, total);
 	}
 	/* k_buf returned from kmalloc should be cache line aligned */
 	if (copy_from_user(k_buf, (void __user *)user_src, total)) {
@@ -521,7 +536,6 @@ static int qcota_ioctl_f8_req(struct file *file, unsigned int cmd,
 
 	atomic_inc(&conn_id->usage_count);
 	sg_init_one(&src, k_buf, total);
-	sg_init_one(&dst, k_buf_dst, total);
 	ret = eip_ota_crypto_cipher(
 			conn_id,
 			req.req_id,
